@@ -298,8 +298,15 @@ final class Workspace {
         return created
     }
 
+    func selectModel(_ modelID: UUID, in conversationID: UUID) async {
+        await perform {
+            try await update(["threads", conversationID.uuidString, "model"], ChatModelSelection(modelID: modelID))
+        }
+    }
+
     func send(
-        _ message: String, in conversationID: UUID, toolkitResourceID: UUID? = nil, toolkitMailAccountID: String? = nil,
+        _ message: String, in conversationID: UUID, modelID: UUID, approveCloud: Bool,
+        toolkitResourceID: UUID? = nil, toolkitMailAccountID: String? = nil,
         computerObservation: ComputerObservation? = nil, attachments: [ChatFileAttachment] = []
     ) async -> Bool {
         var sent = false
@@ -307,7 +314,8 @@ final class Workspace {
             try await update(
                 ["threads", conversationID.uuidString, attachments.isEmpty ? "messages" : "attachment-messages"],
                 MessageRequest(
-                    text: message, toolkitResourceID: toolkitResourceID, toolkitMailAccountID: toolkitMailAccountID,
+                    text: message, modelID: modelID, approveCloud: approveCloud,
+                    toolkitResourceID: toolkitResourceID, toolkitMailAccountID: toolkitMailAccountID,
                     computerObservation: computerObservation, attachments: attachments.isEmpty ? nil : attachments
                 )
             )
@@ -538,9 +546,12 @@ private struct ArchiveRequest: Encodable { let report: String }
 private struct ChatGPTAction: Encodable {}
 private struct ChatGPTSignIn: Decodable { let url: URL }
 private struct ChatGPTSignOut: Decodable { let state: AppState; let revoked: Bool }
+private struct ChatModelSelection: Encodable { let modelID: UUID }
 
 private struct MessageRequest: Encodable {
     let text: String
+    let modelID: UUID
+    let approveCloud: Bool
     let toolkitResourceID: UUID?
     let toolkitMailAccountID: String?
     let computerObservation: ComputerObservation?

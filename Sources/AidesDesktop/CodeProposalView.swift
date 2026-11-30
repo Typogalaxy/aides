@@ -5,6 +5,7 @@ struct NewCodeProposalSheet: View {
     let workspace: Workspace
     let project: Project
     var threadID: UUID?
+    var inheritedModelID: UUID? = nil
     let onCreated: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -53,6 +54,11 @@ struct NewCodeProposalSheet: View {
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(title.trimmed.isEmpty || instruction.trimmed.isEmpty || !validPaths || selection == nil || workspace.isWorking)
+        }
+        .onAppear {
+            if selection == nil, workspace.state.models.contains(where: { $0.id == inheritedModelID }) {
+                selection = inheritedModelID
+            }
         }
     }
 }

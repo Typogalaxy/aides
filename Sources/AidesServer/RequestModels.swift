@@ -8,11 +8,14 @@ struct HealthResult: Encodable { let status = "ok" }
 struct NewThread: Decodable { let title: String; let role: ConversationRole; let projectID: UUID? }
 struct NewMessage: Decodable {
     let text: String
+    let modelID: UUID?
+    let approveCloud: Bool?
     let computerObservation: ComputerObservation?
     let attachments: [ChatFileAttachment]?
     let toolkitResourceID: UUID?
     let toolkitMailAccountID: String?
 }
+struct ConversationModelSelection: Decodable { let modelID: UUID }
 struct ArchiveThread: Decodable { let report: String }
 struct NewProject: Decodable { let name: String; let directory: String? }
 struct NewTask: Decodable {

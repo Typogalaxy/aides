@@ -74,6 +74,7 @@ public struct Conversation: Codable, Identifiable, Sendable {
     public let role: ConversationRole
     public let projectID: UUID?
     public var messages: [Message]
+    public var modelID: UUID?
     public var archivedAt: Date?
     public var report: String?
 
@@ -174,6 +175,10 @@ public enum ProviderKind: String, Codable, Sendable {
 
     public var needsAPIKey: Bool {
         self == .openAI || self == .claude
+    }
+
+    public var supportsConversation: Bool {
+        self != .codex && self != .claudeCode
     }
 }
 

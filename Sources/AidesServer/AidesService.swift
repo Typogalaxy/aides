@@ -160,6 +160,19 @@ struct AidesService: Sendable {
         }
     }
 
+    func selectConversationModel(_ modelID: UUID, in threadID: UUID, deviceID: UUID) async throws -> AppState {
+        try await change { state in
+            guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
+            guard let index = state.app.threads.firstIndex(where: { $0.id == threadID && $0.archivedAt == nil }) else {
+                throw Abort(.notFound)
+            }
+            guard state.app.models.contains(where: { $0.id == modelID && $0.kind.supportsConversation }) else {
+                throw Abort(.badRequest, reason: "Choose an available conversation model.")
+            }
+            state.app.threads[index].modelID = modelID
+        }
+    }
+
     func message(in id: UUID, input: NewMessage, deviceID: UUID) async throws -> AppState {
         let text = try Self.required(input.text, max: 20_000)
         let attachments = input.attachments ?? []
@@ -191,12 +204,27 @@ struct AidesService: Sendable {
                 guard let index = state.app.threads.firstIndex(where: { $0.id == id }), state.app.threads[index].archivedAt == nil else {
                     throw Abort(.notFound)
                 }
-                let toolkitGrant = try Self.makeToolkitGrant(input.toolkitResourceID, deviceID: deviceID, in: state)
-                if mailGrant != nil || input.computerObservation != nil || !attachments.isEmpty {
-                    guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
+                guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
+                // Older desktop clients send no model ID. Their requests may only use the local automation model.
+                let selectedID = input.modelID ?? state.app.settings.defaultModelID
+                guard let model = state.app.models.first(where: { $0.id == selectedID && $0.kind.supportsConversation }),
+                      input.modelID != nil || model.kind.isLocal else {
+                    throw Abort(.badRequest, reason: "Choose a conversation model before sending.")
                 }
+                if !model.kind.isLocal {
+                    guard input.approveCloud == true else {
+                        throw Abort(.forbidden, reason: "Authorize sending this message to the selected cloud provider.")
+                    }
+                    guard input.toolkitResourceID == nil, mailGrant == nil else {
+                        throw Abort(.badRequest, reason: "Select a local model before using Toolkit resources in chat.")
+                    }
+                    do { try CloudBoundary.validate(text) } catch {
+                        throw Abort(.badRequest, reason: error.localizedDescription)
+                    }
+                }
+                let toolkitGrant = try Self.makeToolkitGrant(input.toolkitResourceID, deviceID: deviceID, in: state)
                 if input.computerObservation != nil {
-                    guard state.app.models.contains(where: { $0.id == state.app.settings.defaultModelID && $0.kind == .ollama }) else {
+                    guard model.kind == .ollama else {
                         throw Abort(.badRequest, reason: "Select a local Ollama model before attaching a window.")
                     }
                 }
@@ -210,7 +238,7 @@ struct AidesService: Sendable {
                         }
                         return
                     }
-                    guard state.app.models.contains(where: { $0.id == state.app.settings.defaultModelID && $0.kind == .ollama }) else {
+                    guard model.kind == .ollama else {
                         throw Abort(.badRequest, reason: "Select a local Ollama model before attaching files or folders.")
                     }
                     guard (state.pendingChatAttachments?.count ?? 0) < PendingChatAttachments.maximumPendingMessages else {
@@ -218,13 +246,11 @@ struct AidesService: Sendable {
                     }
                 }
                 state.app.threads[index].messages.append(message)
-                guard let modelID = state.app.settings.defaultModelID else {
-                    state.app.threads[index].messages.append(Message("Configure a local model in Settings before asking for a reply.", role: .system))
-                    return
-                }
+                if input.modelID != nil { state.app.threads[index].modelID = model.id }
                 var task = WorkItem(
                     title: "Reply to \(state.app.threads[index].title)", instruction: text,
-                    threadID: id, projectID: state.app.threads[index].projectID, modelID: modelID, kind: .conversation
+                    threadID: id, projectID: state.app.threads[index].projectID, modelID: model.id,
+                    kind: .conversation, approvedCloud: !model.kind.isLocal && input.approveCloud == true
                 )
                 task.computerObservationID = input.computerObservation == nil ? nil : message.id
                 task.toolkitGrant = toolkitGrant

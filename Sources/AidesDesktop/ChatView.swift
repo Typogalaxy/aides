@@ -47,6 +47,14 @@ struct ChatView: View {
         workspace.computerRelay.runs.filter { $0.threadID == conversation.id && !$0.status.isTerminal }
     }
 
+    private var availableModels: [ModelProfile] {
+        workspace.state.models.filter { $0.kind.supportsConversation }
+    }
+
+    private var selectedModel: ModelProfile? {
+        availableModels.first { $0.id == conversation.modelID }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
@@ -83,8 +91,15 @@ struct ChatView: View {
             toolkitResourceID = nil
             toolkitMailAccountID = nil
         }
+        .onChange(of: conversation.modelID) { _, _ in
+            if selectedModel?.kind.isLocal != true {
+                toolkitResourceID = nil
+                toolkitMailAccountID = nil
+            }
+        }
         .sheet(isPresented: $showsTask) {
-            NewTaskSheet(workspace: workspace, threadID: conversation.id, projectID: conversation.projectID) {
+            NewTaskSheet(workspace: workspace, threadID: conversation.id, projectID: conversation.projectID,
+                         inheritedModelID: selectedModel?.id) {
                 showWorker($0)
             }
         }
@@ -97,7 +112,8 @@ struct ChatView: View {
             NewComputerUseSheet(workspace: workspace, instruction: draft, threadID: conversation.id)
         }
         .sheet(item: $proposalProject) { project in
-            NewCodeProposalSheet(workspace: workspace, project: project, threadID: conversation.id, onCreated: showWorker)
+            NewCodeProposalSheet(workspace: workspace, project: project, threadID: conversation.id,
+                                 inheritedModelID: selectedModel?.id, onCreated: showWorker)
         }
         .sheet(isPresented: $showsReview) {
             NewReviewSheet(workspace: workspace, threadID: conversation.id, projectID: conversation.projectID) {
@@ -209,6 +225,7 @@ struct ChatView: View {
         let isWaiting = preview == nil && workspace.state.tasks.contains {
             $0.threadID == conversation.id && $0.kind == .conversation && [.queued, .running].contains($0.status)
         }
+        let lastReply = workspace.state.tasks.last { $0.threadID == conversation.id && $0.kind == .conversation }
         var messages = conversation.messages
         if hasPreview, let preview {
             messages.append(Message(preview.text, role: .assistant, id: preview.id))
@@ -231,6 +248,9 @@ struct ChatView: View {
                             }
                             if isWaiting {
                                 ThinkingIndicator()
+                            }
+                            if let task = lastReply, let error = task.error, [.waiting, .failed].contains(task.status) {
+                                replyError(task, error: error)
                             }
                         }
                         Color.clear.frame(height: 1).id("conversation-end")
@@ -326,6 +346,12 @@ struct ChatView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                if (!draftAttachments.isEmpty || workspace.appshots.draft != nil) && selectedModel?.kind != .ollama {
+                    Text("Choose a local Ollama model to send attachments.")
+                        .desktopUIFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 let prompt = "Message \(conversation.title)…"
                 ChatComposerInput(text: $draft, placeholder: prompt, fontSize: typography.contentSize, send: sendDraft)
                     .padding(.vertical, 4)
@@ -335,6 +361,7 @@ struct ChatView: View {
                         attachmentMenu
                         composerSelections
                         Spacer(minLength: 8)
+                        modelPicker(compact: false)
                         sendButton
                     }
                     HStack {
@@ -350,6 +377,7 @@ struct ChatView: View {
                             .accessibilityLabel("Message options")
                         }
                         Spacer(minLength: 8)
+                        modelPicker(compact: true)
                         sendButton
                     }
                 }
@@ -370,14 +398,13 @@ struct ChatView: View {
     }
 
     private var showsComposerSelections: Bool {
-        workspace.appshots.draft == nil &&
-            (!workspace.fileRelay.manifest.grants.isEmpty ||
-                (conversation.role != .secretary && workspace.state.settings.defaultModelID != nil))
+        workspace.appshots.draft == nil && selectedModel?.kind.isLocal == true &&
+            (!workspace.fileRelay.manifest.grants.isEmpty || conversation.role != .secretary)
     }
 
     @ViewBuilder
     private var composerSelections: some View {
-        if workspace.appshots.draft == nil, !workspace.fileRelay.manifest.grants.isEmpty {
+        if selectedModel?.kind.isLocal == true, workspace.appshots.draft == nil, !workspace.fileRelay.manifest.grants.isEmpty {
             ToolkitFolderPicker(
                 workspace: workspace, selection: $toolkitResourceID, label: "Toolkit folder for this message"
             )
@@ -389,7 +416,7 @@ struct ChatView: View {
             }
         }
         if conversation.role != .secretary, workspace.appshots.draft == nil,
-           workspace.state.settings.defaultModelID != nil {
+           selectedModel?.kind.isLocal == true {
             ToolkitMailAccountPicker(
                 workspace: workspace, selection: $toolkitMailAccountID, label: "Mail draft…"
             )
@@ -398,6 +425,65 @@ struct ChatView: View {
                 if account != nil { toolkitResourceID = nil }
             }
         }
+    }
+
+    private func modelPicker(compact: Bool) -> some View {
+        let title = selectedModel?.name ?? "Choose model"
+        return Menu {
+            if availableModels.isEmpty {
+                Text("Add a model in Settings")
+            }
+            modelChoices("Local", models: availableModels.filter { $0.kind.isLocal })
+            cloudModelChoices
+        } label: {
+            if compact {
+                Label(title, systemImage: "cpu").labelStyle(.iconOnly)
+            } else {
+                Text(title).lineLimit(1)
+            }
+        }
+        .fixedSize()
+        .help(selectedModel.map { "\($0.name) · \($0.kindLabel)" } ?? "Choose a model before sending")
+        .accessibilityLabel("Conversation model")
+        .accessibilityValue(selectedModel.map { "\($0.name), \($0.kindLabel)" } ?? "Not selected")
+        .disabled(workspace.isWorking)
+    }
+
+    private var cloudModelChoices: some View {
+        let groups = Dictionary(grouping: availableModels.filter { !$0.kind.isLocal }, by: \.kindLabel)
+        return ForEach(groups.keys.sorted(), id: \.self) { label in
+            modelChoices(label, models: groups[label] ?? [])
+        }
+    }
+
+    @ViewBuilder
+    private func modelChoices(_ title: String, models: [ModelProfile]) -> some View {
+        if !models.isEmpty {
+            Section(title) {
+                ForEach(models) { model in
+                    Button {
+                        Task { await workspace.selectModel(model.id, in: conversation.id) }
+                    } label: {
+                        if model.id == selectedModel?.id {
+                            Label(model.name, systemImage: "checkmark")
+                        } else {
+                            Text(model.name)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func replyError(_ task: WorkItem, error: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(error).foregroundStyle(.secondary)
+            if task.status == .waiting, conversation.archivedAt == nil {
+                Button("Retry reply") { Task { await workspace.resume(task.id) } }
+                    .disabled(workspace.isWorking)
+            }
+        }
+        .desktopUIFont(.callout)
     }
 
     private var sendButton: some View {
@@ -439,7 +525,7 @@ struct ChatView: View {
 
     private var canPickFiles: Bool {
         workspace.appshots.draft == nil && toolkitResourceID == nil && toolkitMailAccountID == nil &&
-            workspace.state.models.contains { $0.id == workspace.state.settings.defaultModelID && $0.kind == .ollama }
+            selectedModel?.kind == .ollama
     }
 
     private var draftAttachmentList: some View {
@@ -484,11 +570,12 @@ struct ChatView: View {
 
     private var canSendDraft: Bool {
         !workspace.isWorking && !isPickingFiles && !draft.trimmed.isEmpty &&
-            (draftAttachments.isEmpty || canPickFiles)
+            selectedModel != nil && (draftAttachments.isEmpty || canPickFiles) &&
+            (workspace.appshots.draft == nil || (selectedModel?.kind == .ollama && draftAttachments.isEmpty))
     }
 
     private func sendDraft() {
-        guard canSendDraft else { return }
+        guard canSendDraft, let selectedModel else { return }
         let original = draft
         let message = original.trimmed
         let attachments = draftAttachments
@@ -498,7 +585,8 @@ struct ChatView: View {
         let conversationID = conversation.id
         Task {
             if await workspace.send(
-                message, in: conversationID, toolkitResourceID: resource, toolkitMailAccountID: mailAccount,
+                message, in: conversationID, modelID: selectedModel.id, approveCloud: !selectedModel.kind.isLocal,
+                toolkitResourceID: resource, toolkitMailAccountID: mailAccount,
                 computerObservation: appshot?.observation, attachments: attachments
             ) {
                 if let appshot { workspace.appshots.remove(appshot.id) }

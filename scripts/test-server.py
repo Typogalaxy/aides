@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import uuid
+from urllib.parse import parse_qs, urlsplit
 
 
 SCHEDULE_REQUEST = "Suggest a reminder for the synthetic follow-up."
@@ -462,6 +463,25 @@ def exercise(server, mock_ollama):
     anonymous.post("/pair", {"code": invite, "name": "Reused invitation"}, status=403)
 
     client = Client(server.port, owner["token"])
+    anonymous.post("/models/chatgpt/sign-in", {}, status=401)
+    address = urlsplit(client.post("/models/chatgpt/sign-in", {})["url"])
+    auth = parse_qs(address.query)
+    require(address.hostname == "auth.openai.com" and address.path == "/api/accounts/authorize",
+            "ChatGPT sign-in did not use the official authorization endpoint")
+    require(auth["redirect_uri"] == [f"http://127.0.0.1:{server.port}/auth/callback"],
+            "ChatGPT sign-in did not use the expected loopback callback")
+    for callback in ("/auth/callback?state=invalid&code=fixture",
+                     "/auth/callback?state=" + auth["state"][0] + "&error=access_denied"):
+        browser = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+        try:
+            browser.request("GET", callback)
+            response = browser.getresponse()
+            require(response.status == 400 and b"could not connect" in response.read(),
+                    "Invalid or cancelled sign-in created a ChatGPT connection")
+        finally:
+            browser.close()
+    require(client.state().get("chatGPTAccount") is None, "Cancelled login was recorded as connected")
+    print("PASS ChatGPT login requires pairing and rejects invalid or cancelled callbacks")
     guest_invite = client.post("/pair/invites", {})["code"]
     guest = anonymous.post("/pair", {"code": guest_invite, "name": "Smoke guest"})
     guest_client = Client(server.port, guest["token"])
@@ -500,7 +520,8 @@ def exercise(server, mock_ollama):
     project_thread = find(state["threads"], role="project", projectID=project["id"])["id"]
     secretary = find(state["threads"], role="secretary")["id"]
     state = client.post("/threads", {"title": "Fixture follow-up", "role": "task", "projectID": project["id"]})
-    require(find(state["threads"], title="Fixture follow-up")["projectID"] == project["id"], "Task thread lost its project")
+    follow_up = find(state["threads"], title="Fixture follow-up")
+    require(follow_up["projectID"] == project["id"], "Task thread lost its project")
     events = client.request("GET", f'/events?after={state["revision"] - 1}')
     require(events["revision"] >= state["revision"], "Event state did not include the latest revision")
 
@@ -528,6 +549,20 @@ def exercise(server, mock_ollama):
     client.post(f"/threads/{secretary}/messages", {"text": "What is the fixture marker?"})
     wait_for_reply(client, secretary, "fixture-a:local / outside")
     print("PASS scoped memory reaches only the correct local model context")
+
+    route = f'/threads/{follow_up["id"]}'
+    require(follow_up.get("modelID") is None, "A new conversation selected a model automatically")
+    anonymous.post(route + "/model", {"modelID": local_b}, status=401)
+    client.post(route + "/model", {"modelID": str(uuid.uuid4())}, status=400)
+    state = client.post(route + "/model", {"modelID": local_b})
+    require(find(state["threads"], id=follow_up["id"])["modelID"] == local_b, "The selection was not saved")
+    client.post(route + "/messages", {"text": "Explicit model fixture", "modelID": local_b})
+    wait_for_reply(client, follow_up["id"], "fixture-b:local / scoped")
+    state = client.post("/tasks", {"threadID": follow_up["id"], "title": "Inherited model fixture"})
+    inherited = find(state["tasks"], title="Inherited model fixture")
+    require(inherited["modelID"] == local_b, "The Worker did not inherit the conversation model")
+    wait_for_task(client, inherited["id"], "completed")
+    print("PASS explicit chat model selection and Worker inheritance")
 
     due = (datetime.now(timezone.utc) + timedelta(seconds=3)).isoformat(timespec="milliseconds")
     state = client.post("/tasks", {"title": "Pinned analysis", "kind": "analysis", "scheduledAt": due})

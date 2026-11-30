@@ -180,9 +180,11 @@ actor JobRunner {
         if let memories = work.sharedMemories, !memories.isEmpty {
             input += "\n\nUser-approved reference facts:\n" + memories.map { $0.key + ": " + $0.value }.joined(separator: "\n")
         }
+        let cloudHistory = model.kind.isLocal ? [] : approvedCloudHistory(for: work, in: snapshot)
         if !model.kind.isLocal {
-            try CloudBoundary.validate(input)
-            try await LocalReview.check("Send approved material to \(model.kind.rawValue)", data: input, in: snapshot)
+            let reviewedText = (cloudHistory.map(\.text) + [input]).joined(separator: "\n\n")
+            try CloudBoundary.validate(reviewedText)
+            try await LocalReview.check("Send approved material to \(model.kind.rawValue)", data: reviewedText, in: snapshot)
             try Task.checkCancellation()
             let current = await store.snapshot()
             let memoriesStillApproved = (work.sharedMemories ?? []).allSatisfy { saved in
@@ -220,7 +222,7 @@ actor JobRunner {
         }
 
         var system = "You are Aides. Be precise, label assumptions, and never claim an action has happened unless you have evidence."
-        var messages = [ModelMessage(role: .user, text: input)]
+        var messages = cloudHistory + [ModelMessage(role: .user, text: input)]
         if model.kind.isLocal, codePrompt == nil, let thread = snapshot.app.threads.first(where: { $0.id == work.threadID }) {
             let context = ContextBuilder.build(
                 for: thread, through: snapshot.replyMessages[work.id], question: work.instruction,
@@ -328,11 +330,33 @@ actor JobRunner {
 
         replyDraft = ReplyDraft(
             id: work.id, threadID: threadID, originMessageID: origin,
-            allowsStructuredReply: snapshot.app.threads.first(where: { $0.id == threadID })?.role == .secretary
-                || work.toolkitGrant != nil || work.toolkitMailGrant != nil
+            allowsStructuredReply: provider.isLocal && (
+                snapshot.app.threads.first(where: { $0.id == threadID })?.role == .secretary
+                    || work.toolkitGrant != nil || work.toolkitMailGrant != nil
+            )
         )
         return try await client.generateStreaming(request) { [weak self] delta in
             await self?.appendReplyDelta(delta, id: work.id)
+        }
+    }
+
+    private func approvedCloudHistory(for work: WorkItem, in snapshot: ServerState) -> [ModelMessage] {
+        guard work.kind == .conversation,
+              let thread = snapshot.app.threads.first(where: { $0.id == work.threadID }),
+              let origin = snapshot.replyMessages[work.id],
+              let cutoff = thread.messages.firstIndex(where: { $0.id == origin }) else { return [] }
+
+        // Only replay turns previously sent to this exact model and credential connection.
+        let prior = snapshot.app.tasks.filter {
+            $0.threadID == thread.id && $0.kind == .conversation && $0.modelID == work.modelID &&
+                $0.approvedCloud && $0.status == .completed
+        }
+        let userIDs = Set(prior.compactMap { snapshot.replyMessages[$0.id] })
+        let replyIDs = Set(prior.map(\.id))
+        return thread.messages[..<cutoff].filter {
+            ($0.role == .user && userIDs.contains($0.id)) || ($0.role == .assistant && replyIDs.contains($0.id))
+        }.suffix(12).map {
+            ModelMessage(role: $0.role == .assistant ? .assistant : .user, text: $0.text)
         }
     }
 
@@ -364,9 +388,9 @@ actor JobRunner {
                     state.app.metrics.networkBytes += output.networkBytes
                 }
                 let threadRole = state.app.threads.first(where: { $0.id == work.threadID })?.role
-                let canSuggestSchedule = work.kind == .conversation && threadRole == .secretary
                 let folder = work.toolkitGrant.flatMap { AidesService.activeToolkitFolder(for: $0, in: state) }
                 let isLocal = state.app.models.first(where: { $0.id == work.modelID })?.kind.isLocal == true
+                let canSuggestSchedule = isLocal && work.kind == .conversation && threadRole == .secretary
                 let reply = canSuggestSchedule || work.toolkitGrant != nil || work.toolkitMailGrant != nil
                     ? SecretaryResponse.parse(output.text)
                     : SecretaryResponse(text: output.text, schedule: nil)

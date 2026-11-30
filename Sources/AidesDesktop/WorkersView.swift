@@ -295,6 +295,7 @@ struct NewTaskSheet: View {
     let workspace: Workspace
     var threadID: UUID? = nil
     var projectID: UUID? = nil
+    var inheritedModelID: UUID? = nil
     let onCreated: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -314,7 +315,7 @@ struct NewTaskSheet: View {
     @ViewState private var localPath = ""
 
     private var model: ModelProfile? {
-        workspace.state.models.first { $0.id == (modelID ?? workspace.state.settings.defaultModelID) }
+        workspace.state.models.first { $0.id == (modelID ?? inheritedModelID ?? workspace.state.settings.defaultModelID) }
     }
 
     private var usesCloud: Bool { model?.kind.isLocal == false }
@@ -389,7 +390,8 @@ struct NewTaskSheet: View {
             TextField("Title", text: $title)
             TextField("Instructions", text: $instruction, axis: .vertical)
                 .lineLimit(3...6)
-            ModelPicker(models: workspace.state.models, selection: $modelID)
+            ModelPicker(models: workspace.state.models, selection: $modelID,
+                        fallbackLabel: inheritedModelID == nil ? "Server default" : "Use conversation model")
             if model?.kind.isLocal == true {
                 if !workspace.fileRelay.manifest.grants.isEmpty {
                     ToolkitFolderPicker(
@@ -445,7 +447,7 @@ struct NewTaskSheet: View {
                     let request = TaskRequest(
                         title: title.trimmed, instruction: instruction.trimmed.isEmpty ? nil : instruction.trimmed,
                         threadID: threadID, projectID: model?.kind.isLocal == true ? taskProjectID : projectID,
-                        modelID: modelID,
+                        modelID: modelID ?? inheritedModelID,
                         scheduledAt: delayed ? scheduledAt : nil,
                         sharedMemoryIDs: usesCloud ? shareableMemories.filter { sharedMemoryIDs.contains($0.id) }.map(\.id) : nil,
                         toolkitResourceID: model?.kind.isLocal == true && toolkitMailAccountID == nil ? toolkitResourceID : nil,
@@ -555,10 +557,11 @@ struct NewScheduleSheet: View {
 struct ModelPicker: View {
     let models: [ModelProfile]
     @Binding var selection: UUID?
+    var fallbackLabel = "Server default"
 
     var body: some View {
         Picker("Model", selection: $selection) {
-            Text("Server default").tag(UUID?.none)
+            Text(fallbackLabel).tag(UUID?.none)
             ForEach(models) { model in
                 Text(model.name).tag(Optional(model.id))
             }

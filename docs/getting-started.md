@@ -18,23 +18,27 @@ external action, check its recorded outcome before retrying.
 
 ## Local and cloud execution
 
-Add a local Ollama model in Settings and select it for secretary conversations.
+Add each local Ollama model in **Settings → Models → Local models**. In a
+conversation, choose a model next to Send before sending the first message.
+Aides remembers the selection for that conversation. A Worker assigned from
+the conversation inherits that model unless you explicitly choose another.
 Aides contacts only its loopback inference endpoint and requests Ollama's
 explicit local model route. The mock profile can exercise the application
 without a model download or an API account. An additional Ollama profile can
 review sensitive operations.
 
-OpenAI and Claude API profiles take server-side keys. Official Codex and Claude
-Code are optional work adapters. Sign in directly to the official tool as the
-host user and supply its absolute path on the server. The app passes explicitly
-approved text to the CLI; interactive login, subscription eligibility and
-vendor usage limits belong to that official tool. Details are in the
-[macOS packaging and host instructions](../scripts/macos/README.md).
+On the Mac running the server, open **Settings → Models → Cloud providers**
+and select **Continue with ChatGPT**. Authorize plan usage in the OpenAI sign-in
+page. After the browser returns, the account's available models appear in
+the conversation model menu. Manage access from the same Models page.
+Previously configured API and CLI profiles continue to be available.
 
 The cloud approval screen shows the task or explicitly selected source
 snapshot. A cloud analysis task can include up to four memory fields that you
 previously marked as shareable and select for that task. Aides checks the scope
-again before dispatch. General conversation history stays in the local lane.
+again before dispatch. A cloud conversation can replay recent completed turns
+previously sent to that same model and connection. Local conversation turns,
+files and memories stay local unless explicitly shared in a supported workflow.
 The policy rejects protected paths and common credential formats; review the
 actual selected contents before authorizing external transmission. No provider
 or payment route changes automatically. A running Worker remains associated

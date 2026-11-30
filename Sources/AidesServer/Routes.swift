@@ -39,6 +39,11 @@ func configureRoutes(_ app: Application, service: AidesService) {
         _ = try await service.authenticatedDevice(request)
         return try await json(service.createThread(decode(NewThread.self, request)))
     }
+    api.post("threads", ":id", "model") { request in
+        let device = try await service.authenticatedDevice(request)
+        let input = try decode(ConversationModelSelection.self, request)
+        return try await json(service.selectConversationModel(input.modelID, in: id(request), deviceID: device))
+    }
     api.on(.POST, "threads", ":id", "messages", body: .collect(maxSize: "768kb")) { request in
         let device = try await service.authenticatedDevice(request)
         let input = try decode(NewMessage.self, request)

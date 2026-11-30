@@ -15,7 +15,8 @@ extension AidesService {
         }
         return try await change { state in
             let scope = try Self.workScope(thread: input.threadID, project: input.projectID, in: state)
-            let profile = try Self.workModel(input.modelID, kind: kind, in: state)
+            let inheritedModelID = state.app.threads.first { $0.id == scope.threadID }?.modelID
+            let profile = try Self.workModel(input.modelID ?? inheritedModelID, kind: kind, in: state)
             var task = Self.makeTask(
                 title: title, instruction: instruction, threadID: scope.threadID,
                 projectID: scope.projectID, profile: profile, kind: kind, scheduledAt: input.scheduledAt
@@ -151,12 +152,13 @@ extension AidesService {
                 throw Abort(.conflict, reason: "The original model is unavailable. Create a new task to select another model.")
             }
             let now = Date.now
-            state.app.tasks[index].status = if profile?.kind.isLocal == false {
+            let keepsCloudApproval = task.kind == .conversation && task.approvedCloud
+            state.app.tasks[index].status = if profile?.kind.isLocal == false && !keepsCloudApproval {
                 .waitingApproval
             } else {
                 task.scheduledAt.map { $0 > now } == true ? .scheduled : .queued
             }
-            state.app.tasks[index].approvedCloud = false
+            state.app.tasks[index].approvedCloud = keepsCloudApproval
             state.app.tasks[index].error = nil
             state.app.tasks[index].updatedAt = now
         }
