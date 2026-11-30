@@ -13,19 +13,19 @@ struct DeviceFilesView: View {
     var body: some View {
         Form {
             if let request = relay.pendingMove {
-                Section("File change requested on this Mac") { pendingMove(request) }
+                Section(L10n.text("File change requested on this Mac")) { pendingMove(request) }
             }
             if let error = relay.error {
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(L10n.error(error), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                 }
             }
-            Section("File and folder access") {
+            Section(L10n.text("File and folder access")) {
                 HStack {
-                    Button("Share local folder…") { chooseFolder() }
-                    Button("Refresh") { Task { await relay.refresh() } }
+                    Button(L10n.text("Share local folder…")) { chooseFolder() }
+                    Button(L10n.text("Refresh")) { Task { await relay.refresh() } }
                 }
                 ForEach(relay.manifest.grants) { grant in
                     WorkRow {
@@ -40,30 +40,30 @@ struct DeviceFilesView: View {
                         }
                     } actions: {
                         HStack(spacing: 8) {
-                            Button("File action…") { selectedGrant = grant }
+                            Button(L10n.text("File action…")) { selectedGrant = grant }
                             if grant.deviceID == workspace.deviceID {
-                                Button("Revoke", role: .destructive) { revoking = grant }
+                                Button(L10n.text("Revoke"), role: .destructive) { revoking = grant }
                             }
                         }
                     }
                     .padding(.vertical, 3)
                 }
                 if relay.manifest.grants.isEmpty {
-                    Text("Share a specific folder to request file operations from paired Macs.")
+                    Text(L10n.text("Share a specific folder to request file operations from paired Macs."))
                         .desktopUIFont(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
-            Section("File requests") {
+            Section(L10n.text("File requests")) {
                 if relay.manifest.jobs.isEmpty {
-                    Text("No requests yet.").foregroundStyle(.secondary)
+                    Text(L10n.text("No requests yet.")).foregroundStyle(.secondary)
                 }
                 ForEach(relay.manifest.jobs.reversed()) { request in
                     VStack(alignment: .leading, spacing: 5) {
                         WorkRow {
-                            Text(request.operation.title).desktopUIFont(.body, weight: .medium)
+                            Text(L10n.lookup(request.operation.title)).desktopUIFont(.body, weight: .medium)
                         } actions: {
-                            Text(request.status.capitalized).desktopUIFont(.caption).foregroundStyle(.secondary)
+                            Text(L10n.lookup(request.status.capitalized)).desktopUIFont(.caption).foregroundStyle(.secondary)
                         }
                         Text("\(deviceName(request.deviceID)) · \(request.grantName) / \(request.path)")
                             .desktopUIFont(.caption)
@@ -71,12 +71,12 @@ struct DeviceFilesView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                         if let destination = request.destination {
-                            WorkField(label: "Destination", value: destination, monospaced: true)
+                            WorkField(label: L10n.text("Destination"), value: destination, monospaced: true)
                         }
                         if let result = request.result {
-                            DisclosureGroup("Result") {
+                            DisclosureGroup(L10n.text("Result")) {
                                 ScrollView {
-                                    Text(result)
+                                    Text(request.operation == .read || request.operation == .list ? result : L10n.lookup(result))
                                         .desktopUIFont(.caption, design: .monospaced)
                                         .fixedSize(horizontal: false, vertical: true)
                                         .textSelection(.enabled)
@@ -86,12 +86,12 @@ struct DeviceFilesView: View {
                             }
                         }
                         if let error = request.error {
-                            Text(error).desktopUIFont(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(L10n.error(error)).desktopUIFont(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                     }
                     .padding(.vertical, 3)
                 }
-                Text("Aides must be open on the target Mac to handle these requests.")
+                Text(L10n.text("Aides must be open on the target Mac to handle these requests."))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -104,32 +104,32 @@ struct DeviceFilesView: View {
         .sheet(item: $selectedGrant) { grant in
             FileJobSheet(relay: relay, grant: grant)
         }
-        .confirmationDialog("Revoke folder access?", isPresented: Binding(
+        .confirmationDialog(L10n.text("Revoke folder access?"), isPresented: Binding(
             get: { revoking != nil },
             set: { if !$0 { revoking = nil } }
         ), presenting: revoking) { grant in
-            Button("Revoke", role: .destructive) { Task { await relay.revoke(grant) } }
+            Button(L10n.text("Revoke"), role: .destructive) { Task { await relay.revoke(grant) } }
         } message: { grant in
             Text(grant.name)
         }
     }
 
     private func deviceName(_ id: UUID) -> String {
-        if id == workspace.deviceID { return "This Mac" }
-        return workspace.state.devices.first { $0.id == id }?.name ?? "Paired Mac"
+        if id == workspace.deviceID { return L10n.text("This Mac") }
+        return workspace.state.devices.first { $0.id == id }?.name ?? L10n.text("Paired Mac")
     }
 
     private func accessLabel(_ grant: DeviceFileGrant) -> String {
-        var labels = ["Read"]
-        if grant.allowMoves { labels.append("move") }
-        if grant.allowWrites == true { labels.append("write") }
+        var labels = [L10n.text("Read")]
+        if grant.allowMoves { labels.append(L10n.text("move")) }
+        if grant.allowWrites == true { labels.append(L10n.text("write")) }
         return labels.joined(separator: " · ")
     }
 
     private func reviewText(_ label: String, _ text: String) -> some View {
         DisclosureGroup(label) {
             ScrollView {
-                Text(text.isEmpty ? "(Empty)" : text)
+                Text(text.isEmpty ? L10n.text("(Empty)") : text)
                     .desktopCodeFont()
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -141,16 +141,16 @@ struct DeviceFilesView: View {
 
     private func pendingMove(_ request: DeviceFileJob) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            WorkField(label: "Folder", value: request.grantName)
-            WorkField(label: "Path", value: request.path, monospaced: true)
+            WorkField(label: L10n.text("Folder"), value: request.grantName)
+            WorkField(label: L10n.text("Path"), value: request.path, monospaced: true)
             if let destination = request.destination {
-                WorkField(label: "Destination", value: destination, monospaced: true)
+                WorkField(label: L10n.text("Destination"), value: destination, monospaced: true)
             }
-            if let expected = request.expectedText { reviewText("Expected text", expected) }
-            if let text = request.text { reviewText("New text", text) }
+            if let expected = request.expectedText { reviewText(L10n.text("Expected text"), expected) }
+            if let text = request.text { reviewText(L10n.text("New text"), text) }
             HStack {
-                Button("Decline") { Task { await relay.respondToMove(request.id, approved: false) } }
-                Button(request.operation.title) { Task { await relay.respondToMove(request.id, approved: true) } }
+                Button(L10n.text("Decline")) { Task { await relay.respondToMove(request.id, approved: false) } }
+                Button(L10n.lookup(request.operation.title)) { Task { await relay.respondToMove(request.id, approved: true) } }
                     .buttonStyle(.borderedProminent)
             }
             .disabled(relay.isWorking)
@@ -162,7 +162,7 @@ struct DeviceFilesView: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose folder"
+        panel.prompt = L10n.text("Choose folder")
         panel.begin { response in
             if response == .OK, let url = panel.url {
                 pickedFolder = DirectorySelection(url: url)
@@ -185,20 +185,20 @@ private struct ShareFolderSheet: View {
     @ViewState private var allowWrites = false
 
     var body: some View {
-        WorkFormSheet("Share a local folder") {
-            WorkField(label: "Local directory", value: folder.path, monospaced: true)
-            TextField("Name on other Macs", text: $name)
-            Toggle("Allow move requests", isOn: $allowMoves)
-            Toggle("Allow text write requests", isOn: $allowWrites)
-            Text("Paired devices can list the directory or request text files. File changes require approval on this Mac. The folder’s local path stays on this Mac.")
+        WorkFormSheet(L10n.text("Share a local folder")) {
+            WorkField(label: L10n.text("Local directory"), value: folder.path, monospaced: true)
+            TextField(L10n.text("Name on other Macs"), text: $name)
+            Toggle(L10n.text("Allow move requests"), isOn: $allowMoves)
+            Toggle(L10n.text("Allow text write requests"), isOn: $allowWrites)
+            Text(L10n.text("Paired devices can list the directory or request text files. File changes require approval on this Mac. The folder’s local path stays on this Mac."))
                 .desktopUIFont(.caption)
                 .foregroundStyle(.secondary)
             if let error = relay.error {
-                Text(error).desktopUIFont(.callout).foregroundStyle(.orange)
+                Text(L10n.error(error)).desktopUIFont(.callout).foregroundStyle(.orange)
             }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Share folder") {
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Share folder")) {
                 Task {
                     if await relay.grantAccess(
                         to: folder, displayName: name.trimmed, allowMoves: allowMoves, allowWrites: allowWrites
@@ -238,27 +238,27 @@ private struct FileJobSheet: View {
     }
 
     var body: some View {
-        WorkFormSheet("Request a file action") {
-            WorkField(label: "Shared folder", value: grant.name)
-            Picker("Action", selection: $operation) {
-                ForEach(operations) { action in Text(action.title).tag(action) }
+        WorkFormSheet(L10n.text("Request a file action")) {
+            WorkField(label: L10n.text("Shared folder"), value: grant.name)
+            Picker(L10n.text("Action"), selection: $operation) {
+                ForEach(operations) { action in Text(L10n.lookup(action.title)).tag(action) }
             }
-            TextField(operation == .list ? "Relative path (optional)" : "Relative path", text: $path)
+            TextField(operation == .list ? L10n.text("Relative path (optional)") : L10n.text("Relative path"), text: $path)
             if operation == .move {
-                TextField("Destination relative path", text: $destination)
+                TextField(L10n.text("Destination relative path"), text: $destination)
             }
             if operation == .replace {
-                TextField("Expected text", text: $expectedText, axis: .vertical).lineLimit(2...5)
+                TextField(L10n.text("Expected text"), text: $expectedText, axis: .vertical).lineLimit(2...5)
             }
             if operation.writesText {
-                TextField("New text", text: $text, axis: .vertical).lineLimit(2...5)
+                TextField(L10n.text("New text"), text: $text, axis: .vertical).lineLimit(2...5)
             }
             if let error = relay.error {
-                Text(error).desktopUIFont(.callout).foregroundStyle(.orange)
+                Text(L10n.error(error)).desktopUIFont(.callout).foregroundStyle(.orange)
             }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Send request") {
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Send request")) {
                 let request = FileJobRequest(
                     grantID: grant.id, operation: operation, path: path.trimmed,
                     destination: operation == .move ? destination.trimmed : nil,

@@ -28,46 +28,46 @@ private struct ToolkitCalendarSection: View {
     }
 
     var body: some View {
-        Section("Calendar on this Mac") {
+        Section(L10n.text("Calendar on this Mac")) {
             if calendarChoices.isEmpty {
-                Button("Load calendars…") { Task { await loadCalendars() } }
+                Button(L10n.text("Load calendars…")) { Task { await loadCalendars() } }
                     .disabled(busy)
             } else {
-                Picker("Calendar", selection: $calendarID) {
-                    Text("Choose a calendar").tag(String?.none)
+                Picker(L10n.text("Calendar"), selection: $calendarID) {
+                    Text(L10n.text("Choose a calendar")).tag(String?.none)
                     ForEach(calendarChoices) { choice in
                         Text("\(choice.title) · \(choice.account)").tag(Optional(choice.id))
                     }
                 }
-                DatePicker("Day", selection: $selectedDay, displayedComponents: .date)
+                DatePicker(L10n.text("Day"), selection: $selectedDay, displayedComponents: .date)
                 SettingsActions {
-                    Button("View day") { loadDay() }
+                    Button(L10n.text("View day")) { loadDay() }
                         .disabled(calendarID == nil)
-                    Button("Add event…") { showsNewEvent = true }
+                    Button(L10n.text("Add event…")) { showsNewEvent = true }
                         .disabled(calendar?.allowsContentModifications != true)
                 }
                 .disabled(busy)
             }
             if let error {
-                Text(error).desktopUIFont(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                Text(L10n.error(error)).desktopUIFont(.callout).foregroundStyle(.orange).textSelection(.enabled)
             }
             if let dayEvents {
                 if dayEvents.isEmpty {
-                    Text("No events for this day.").foregroundStyle(.secondary)
+                    Text(L10n.text("No events for this day.")).foregroundStyle(.secondary)
                 }
                 ForEach(dayEvents) { event in
                     HStack {
-                        SettingsDetail(event.title, value: event.allDay ? "All day" : timeRange(event.start, event.end))
+                        SettingsDetail(event.title, value: event.allDay ? L10n.text("All day") : timeRange(event.start, event.end))
                         if event.canEdit {
-                            Button("Edit…") { editingEvent = event }
+                            Button(L10n.text("Edit…")) { editingEvent = event }
                         }
                     }
                 }
-                LabeledContent("Availability") {
+                LabeledContent(L10n.text("Availability")) {
                     VStack(alignment: .trailing, spacing: 3) {
                         let open = availableTimes(excluding: dayEvents)
                         if open.isEmpty {
-                            Text("No open time")
+                            Text(L10n.text("No open time"))
                         }
                         ForEach(open, id: \.start) { interval in
                             Text(timeRange(interval.start, interval.end))
@@ -103,7 +103,7 @@ private struct ToolkitCalendarSection: View {
                 return
             }
             calendarChoices = store.calendars(for: .event).map {
-                CalendarChoice(id: $0.calendarIdentifier, title: $0.title, account: $0.source?.title ?? "Local calendar")
+                CalendarChoice(id: $0.calendarIdentifier, title: $0.title, account: $0.source?.title ?? L10n.text("Local calendar"))
             }
             if calendarChoices.isEmpty { error = "No calendars are available on this Mac." }
             calendarID = nil
@@ -124,7 +124,7 @@ private struct ToolkitCalendarSection: View {
         // Include each occurrence. Recurring events may share the provider's event identifier.
         let rows = store.events(matching: predicate).sorted { $0.startDate < $1.startDate }.map { event in
             DayEvent(
-                identifier: event.eventIdentifier, version: event.lastModifiedDate, title: event.title ?? "(No title)",
+                identifier: event.eventIdentifier, version: event.lastModifiedDate, title: event.title ?? L10n.text("(No title)"),
                 start: event.startDate, end: event.endDate, allDay: event.isAllDay,
                 available: event.availability == .free || event.status == .canceled,
                 canEdit: calendar.allowsContentModifications && DayEvent.canEdit(event)
@@ -147,9 +147,9 @@ private struct ToolkitCalendarSection: View {
     }
 
     private func timeRange(_ start: Date, _ end: Date) -> String {
-        let time = Date.FormatStyle(date: .omitted, time: .shortened)
+        let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: L10n.locale)
         if !Calendar.current.isDate(start, inSameDayAs: end) {
-            return "\(start.formatted(time)) – \(end.formatted(.dateTime.weekday().hour().minute()))"
+            return "\(start.formatted(time)) – \(end.formatted(.dateTime.weekday().hour().minute().locale(L10n.locale)))"
         }
         return "\(start.formatted(time)) – \(end.formatted(time))"
     }
@@ -203,29 +203,29 @@ private struct ToolkitCalendarEventSheet: View {
     }
 
     var body: some View {
-        SettingsFormSheet(title: original == nil ? "Add calendar event" : "Edit calendar event", idealWidth: 470) {
+        SettingsFormSheet(title: original == nil ? L10n.text("Add calendar event") : L10n.text("Edit calendar event"), idealWidth: 470) {
             VStack(alignment: .leading, spacing: 14) {
-                SettingsDetail("Calendar", value: calendar.title)
-                SettingsField("Title") {
+                SettingsDetail(L10n.text("Calendar"), value: calendar.title)
+                SettingsField(L10n.text("Title")) {
                     TextField("", text: $title)
                 }
-                DatePicker("Starts", selection: $start)
-                DatePicker("Ends", selection: $end)
+                DatePicker(L10n.text("Starts"), selection: $start)
+                DatePicker(L10n.text("Ends"), selection: $end)
             }
-            if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error { Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled) }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Review event") { confirms = true }
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Review event")) { confirms = true }
                 .buttonStyle(.borderedProminent)
                 .disabled(end <= start || title.trimmed.isEmpty || title.trimmed.count > 180)
         }
-        .confirmationDialog(original == nil ? "Add this event?" : "Save changes to this event?", isPresented: $confirms) {
-            Button(original == nil ? "Confirm and add" : "Confirm and save") { save() }
+        .confirmationDialog(original == nil ? L10n.text("Add this event?") : L10n.text("Save changes to this event?"), isPresented: $confirms) {
+            Button(original == nil ? L10n.text("Confirm and add") : L10n.text("Confirm and save")) { save() }
         } message: {
             Text("""
             \(title.trimmed)
-            \(calendar.title) · \(calendar.source?.title ?? "Local calendar")
-            \(start.formatted(date: .abbreviated, time: .shortened)) – \(end.formatted(date: .abbreviated, time: .shortened))
+            \(calendar.title) · \(calendar.source?.title ?? L10n.text("Local calendar"))
+            \(start.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: L10n.locale))) – \(end.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: L10n.locale)))
             """)
         }
     }
@@ -239,7 +239,7 @@ private struct ToolkitCalendarEventSheet: View {
         if let original {
             guard let id = original.identifier, let current = store.event(withIdentifier: id),
                   current.calendar.calendarIdentifier == calendar.calendarIdentifier, DayEvent.canEdit(current),
-                  current.lastModifiedDate == original.version, (current.title ?? "(No title)") == original.title,
+                  current.lastModifiedDate == original.version, (current.title ?? L10n.text("(No title)")) == original.title,
                   current.startDate == original.start, current.endDate == original.end else {
                 error = "The event changed or can no longer be edited. Close this form and select it again."
                 return
@@ -272,37 +272,37 @@ private struct ToolkitContactsSection: View {
     @ViewState private var error: String?
 
     var body: some View {
-        Section("Contacts on this Mac") {
+        Section(L10n.text("Contacts on this Mac")) {
             if containers.isEmpty {
-                Button("Load contact accounts…") { Task { await loadAccounts() } }
+                Button(L10n.text("Load contact accounts…")) { Task { await loadAccounts() } }
                     .disabled(busy)
             } else {
-                Picker("Account", selection: $containerID) {
-                    Text("Choose an account").tag(String?.none)
+                Picker(L10n.text("Account"), selection: $containerID) {
+                    Text(L10n.text("Choose an account")).tag(String?.none)
                     ForEach(containers) { container in
-                        Text(container.name.isEmpty ? "Local contacts" : container.name).tag(Optional(container.id))
+                        Text(container.name.isEmpty ? L10n.text("Local contacts") : container.name).tag(Optional(container.id))
                     }
                 }
-                TextField("Name or email", text: $query)
+                TextField(L10n.text("Name or email"), text: $query)
                     .onSubmit { Task { await lookup() } }
                     .disabled(busy)
-                Button("Find contacts") { Task { await lookup() } }
+                Button(L10n.text("Find contacts")) { Task { await lookup() } }
                     .disabled(busy || containerID == nil || query.trimmed.isEmpty)
             }
             if let error {
-                Text(error).desktopUIFont(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                Text(L10n.error(error)).desktopUIFont(.callout).foregroundStyle(.orange).textSelection(.enabled)
             }
             if let contacts {
-                if contacts.isEmpty { Text("No matching contacts.").foregroundStyle(.secondary) }
+                if contacts.isEmpty { Text(L10n.text("No matching contacts.")).foregroundStyle(.secondary) }
                 ForEach(contacts) { contact in
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(contact.name.isEmpty ? "(No name)" : contact.name)
+                            Text(contact.name.isEmpty ? L10n.text("(No name)") : contact.name)
                             Text(contact.emails.joined(separator: ", ")).desktopUIFont(.caption).foregroundStyle(.secondary)
                         }
                         .textSelection(.enabled)
                         Spacer()
-                        Button("Edit email…") { editing = contact }
+                        Button(L10n.text("Edit email…")) { editing = contact }
                     }
                 }
             }
@@ -406,35 +406,35 @@ private struct EditToolkitContactEmail: View {
     }
 
     var body: some View {
-        SettingsFormSheet(title: "Edit contact email", idealWidth: 470) {
+        SettingsFormSheet(title: L10n.text("Edit contact email"), idealWidth: 470) {
             VStack(alignment: .leading, spacing: 14) {
-                SettingsDetail("Contact", value: contact.name.isEmpty ? "(No name)" : contact.name)
-                SettingsDetail("Account", value: container.name.isEmpty ? "Local contacts" : container.name)
-                Picker("Email", selection: $index) {
-                    Text("Add an address").tag(Int?.none)
+                SettingsDetail(L10n.text("Contact"), value: contact.name.isEmpty ? L10n.text("(No name)") : contact.name)
+                SettingsDetail(L10n.text("Account"), value: container.name.isEmpty ? L10n.text("Local contacts") : container.name)
+                Picker(L10n.text("Email"), selection: $index) {
+                    Text(L10n.text("Add an address")).tag(Int?.none)
                     ForEach(contact.emails.indices, id: \.self) { index in
                         Text(contact.emails[index]).tag(Optional(index))
                     }
                 }
-                SettingsField("New email address") {
+                SettingsField(L10n.text("New email address")) {
                     TextField("", text: $address)
                 }
             }
             .onChange(of: index) { _, _ in address = currentAddress ?? "" }
-            if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error { Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled) }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Review change") { confirmation = true }
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Review change")) { confirmation = true }
                 .buttonStyle(.borderedProminent)
                 .disabled(!ready)
         }
         .disabled(saving)
-        .confirmationDialog("Change this contact?", isPresented: $confirmation) {
-            Button("Confirm and save") { Task { await save() } }
+        .confirmationDialog(L10n.text("Change this contact?"), isPresented: $confirmation) {
+            Button(L10n.text("Confirm and save")) { Task { await save() } }
         } message: {
             Text("""
-            \(contact.name) · \(container.name.isEmpty ? "Local contacts" : container.name)
-            \(currentAddress ?? "New address") → \(address.trimmed)
+            \(contact.name) · \(container.name.isEmpty ? L10n.text("Local contacts") : container.name)
+            \(currentAddress ?? L10n.text("New address")) → \(address.trimmed)
             """)
         }
     }
@@ -496,6 +496,6 @@ private enum ToolkitContactError: LocalizedError {
     case changed
 
     var errorDescription: String? {
-        "The contact has changed or moved. Close this form and look it up again."
+        L10n.text("The contact has changed or moved. Close this form and look it up again.")
     }
 }

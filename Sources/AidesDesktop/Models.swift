@@ -25,8 +25,8 @@ extension WorkItem {
 
     var statusLabel: String {
         switch status {
-        case .waitingApproval: "Awaiting approval"
-        default: status.rawValue.capitalized
+        case .waitingApproval: L10n.text("Awaiting approval")
+        default: L10n.lookup(status.rawValue.capitalized)
         }
     }
 }
@@ -38,13 +38,13 @@ extension ModelProfile {
 extension ProviderKind {
     var label: String {
         switch self {
-        case .ollama: "Ollama (local)"
+        case .ollama: L10n.text("Ollama (local)")
         case .openAI: "OpenAI API"
-        case .chatGPT: "ChatGPT subscription"
+        case .chatGPT: L10n.text("ChatGPT subscription")
         case .claude: "Claude API"
         case .codex: "Codex CLI"
         case .claudeCode: "Claude Code CLI"
-        case .mock: "Mock (development)"
+        case .mock: L10n.text("Mock (development)")
         }
     }
 

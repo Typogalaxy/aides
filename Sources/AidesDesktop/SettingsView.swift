@@ -10,7 +10,7 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHeading("Settings")
+            PageHeading(L10n.text("Settings"))
                 .padding(20)
             Divider()
             ViewThatFits(in: .horizontal) {
@@ -33,9 +33,9 @@ struct SettingsView: View {
         }
     }
     private var sectionPicker: some View {
-        Picker("Settings section", selection: $pane) {
+        Picker(L10n.text("Settings section"), selection: $pane) {
             ForEach(SettingsPane.allCases, id: \.self) { pane in
-                Text(pane.rawValue).tag(pane)
+                Text(L10n.lookup(pane.rawValue)).tag(pane)
             }
         }
     }
@@ -63,35 +63,35 @@ private struct ModelSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Local models") {
+            Section(L10n.text("Local models")) {
                 ForEach(workspace.state.models.filter { $0.kind.isLocal }) { model in
                     modelRow(model)
                 }
-                Button("Add local model…") { showsModel = true }
+                Button(L10n.text("Add local model…")) { showsModel = true }
             }
-            Section("Cloud providers") {
+            Section(L10n.text("Cloud providers")) {
                 ChatGPTConnectionSettings(workspace: workspace)
                 ForEach(workspace.state.models.filter { !$0.kind.isLocal && $0.kind != .chatGPT }) { model in
                     modelRow(model)
                 }
             }
-            Section("Background settings") {
-                Picker("Local automation model", selection: $selection) {
-                    if loadedModelID == nil { Text("Choose a local model").tag(UUID?.none) }
+            Section(L10n.text("Background settings")) {
+                Picker(L10n.text("Local automation model"), selection: $selection) {
+                    if loadedModelID == nil { Text(L10n.text("Choose a local model")).tag(UUID?.none) }
                     ForEach(workspace.state.models.filter { $0.kind.isLocal }) { model in
                         Text(model.name).tag(Optional(model.id))
                     }
                 }
-                Picker("Local review model", selection: $reviewModelID) {
-                    Text("None").tag(UUID?.none)
+                Picker(L10n.text("Local review model"), selection: $reviewModelID) {
+                    Text(L10n.text("None")).tag(UUID?.none)
                     ForEach(workspace.state.models.filter { $0.kind == .ollama }) { model in
                         Text(model.name).tag(Optional(model.id))
                     }
                 }
-                .help("Review cloud requests and proposed file changes using a local model.")
-                TextField("Global reply preference", text: $preference, axis: .vertical)
+                .help(L10n.text("Review cloud requests and proposed file changes using a local model."))
+                TextField(L10n.text("Global reply preference"), text: $preference, axis: .vertical)
                     .lineLimit(3...6)
-                Button("Save settings") {
+                Button(L10n.text("Save settings")) {
                     Task {
                         let reviewerChanged = reviewModelID != loadedReviewModelID
                         await workspace.saveSettings(
@@ -143,10 +143,10 @@ private struct ChatGPTConnectionSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("ChatGPT subscription").desktopUIFont(.body, weight: .medium)
+            Text(L10n.text("ChatGPT subscription")).desktopUIFont(.body, weight: .medium)
             if let account = workspace.state.chatGPTAccount {
                 let count = workspace.state.models.count { $0.kind == .chatGPT }
-                Text("\(account) · \(count) available models")
+                Text(L10n.text("\(account) · \(count) available models"))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
                 ViewThatFits(in: .horizontal) {
@@ -154,13 +154,13 @@ private struct ChatGPTConnectionSettings: View {
                     VStack(alignment: .leading) { connectionActions }
                 }
             } else {
-                Text("Eligible requests can use your ChatGPT plan or credits balance.")
+                Text(L10n.text("Eligible requests can use your ChatGPT plan or credits balance."))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
-                signInButton("Continue with ChatGPT")
+                signInButton(L10n.text("Continue with ChatGPT"))
             }
             if !workspace.canConnectChatGPTOnThisMac {
-                Text("To sign in, open Aides on the Mac running the server.")
+                Text(L10n.text("To sign in, open Aides on the Mac running the server."))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -170,21 +170,21 @@ private struct ChatGPTConnectionSettings: View {
             welcomeShown = true
             showsWelcome = true
         }
-        .alert("You’re using your ChatGPT plan", isPresented: $showsWelcome) {
-            Button("Got it", role: .cancel) {}
-            Button("Manage usage") { openURL(ChatGPTLinks.usage) }
+        .alert(L10n.text("You’re using your ChatGPT plan"), isPresented: $showsWelcome) {
+            Button(L10n.text("Got it"), role: .cancel) {}
+            Button(L10n.text("Manage usage")) { openURL(ChatGPTLinks.usage) }
         } message: {
-            Text("Eligible requests use your ChatGPT plan when you select one of its models. You can manage usage in ChatGPT settings.")
+            Text(L10n.text("Eligible requests use your ChatGPT plan when you select one of its models. You can manage usage in ChatGPT settings."))
         }
     }
 
     @ViewBuilder
     private var connectionActions: some View {
-        Button("Refresh models") { Task { await workspace.refreshChatGPTModels() } }
+        Button(L10n.text("Refresh models")) { Task { await workspace.refreshChatGPTModels() } }
             .disabled(workspace.isWorking)
-        Link("Manage usage", destination: ChatGPTLinks.usage)
-        signInButton("Reconnect")
-        Button("Disconnect", role: .destructive) { Task { await workspace.disconnectChatGPT() } }
+        Link(L10n.text("Manage usage"), destination: ChatGPTLinks.usage)
+        signInButton(L10n.text("Reconnect"))
+        Button(L10n.text("Disconnect"), role: .destructive) { Task { await workspace.disconnectChatGPT() } }
             .disabled(workspace.isWorking)
     }
 
@@ -212,27 +212,27 @@ private struct AddModelSheet: View {
     }
 
     var body: some View {
-        SettingsFormSheet(title: "Add local model") {
-            SettingsField("Display name") {
+        SettingsFormSheet(title: L10n.text("Add local model")) {
+            SettingsField(L10n.text("Display name")) {
                 TextField("", text: $name)
             }
-            SettingsField("Provider") {
+            SettingsField(L10n.text("Provider")) {
                 Picker("", selection: $kind) {
                     ForEach(providers, id: \.self) { provider in Text(provider.label).tag(provider) }
                 }
                 .labelsHidden()
             }
             if kind != .mock {
-                SettingsField("Model identifier") {
+                SettingsField(L10n.text("Model identifier")) {
                     TextField("", text: $model)
                 }
-                SettingsField("Endpoint") {
+                SettingsField(L10n.text("Endpoint")) {
                     TextField("", text: $endpoint)
                 }
             }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Save model") {
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Save model")) {
                 Task {
                     let identifier = model.trimmed
                     let saved = await workspace.addModel(ModelRequest(
@@ -266,28 +266,29 @@ private struct DeviceSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Server") {
-                SettingsDetail("Address", value: workspace.address)
-                Button("Forget this connection") {
+            Section(L10n.text("Server")) {
+                SettingsDetail(L10n.text("Address"), value: workspace.address)
+                Button(L10n.text("Forget this connection")) {
                     Task { await workspace.forgetConnection() }
                 }
             }
-            Section("Paired devices") {
+            Section(L10n.text("Paired devices")) {
                 ForEach(workspace.state.devices) { device in
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(device.name).desktopUIFont(.body, weight: .medium)
-                            Text(device.id == workspace.deviceID ? "This Mac" : device.createdAt.formatted(date: .abbreviated, time: .omitted))
+                            Text(device.id == workspace.deviceID ? L10n.text("This Mac") :
+                                device.createdAt.formatted(.dateTime.year().month(.abbreviated).day().locale(L10n.locale)))
                                 .desktopUIFont(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Revoke", role: .destructive) { revoking = device }
+                        Button(L10n.text("Revoke"), role: .destructive) { revoking = device }
                     }
                     .padding(.vertical, 3)
                 }
-                Button("Create pairing code") { Task { await workspace.createInvite() } }
+                Button(L10n.text("Create pairing code")) { Task { await workspace.createInvite() } }
                 if let code = workspace.newInvite {
-                    SettingsField("One-time code") {
+                    SettingsField(L10n.text("One-time code")) {
                         Text(code)
                             .desktopUIFont(.body, design: .monospaced)
                             .fixedSize(horizontal: false, vertical: true)
@@ -299,15 +300,15 @@ private struct DeviceSettingsView: View {
         }
         .formStyle(.grouped)
         .disabled(workspace.isWorking)
-        .confirmationDialog("Revoke this device?", isPresented: Binding(
+        .confirmationDialog(L10n.text("Revoke this device?"), isPresented: Binding(
             get: { revoking != nil },
             set: { if !$0 { revoking = nil } }
         ), presenting: revoking) { device in
-            Button("Revoke \(device.name)", role: .destructive) {
+            Button(L10n.text("Revoke \(device.name)"), role: .destructive) {
                 Task { await workspace.revokeDevice(device.id) }
             }
         } message: { device in
-            Text("\(device.name) will need a new pairing code to reconnect.")
+            Text(L10n.text("\(device.name) will need a new pairing code to reconnect."))
         }
     }
 }
@@ -320,24 +321,25 @@ private struct MemorySettingsView: View {
 
     var body: some View {
         Form {
-            Section("Saved memory") {
+            Section(L10n.text("Saved memory")) {
                 SettingsActions {
-                    Button("Add memory…") { editor = MemoryEditorEntry(record: nil) }
-                    Button("Refresh") { Task { await workspace.refreshMemories() } }
+                    Button(L10n.text("Add memory…")) { editor = MemoryEditorEntry(record: nil) }
+                    Button(L10n.text("Refresh")) { Task { await workspace.refreshMemories() } }
                 }
                 if workspace.memories.isEmpty {
-                    Text("No saved memory.").foregroundStyle(.secondary)
+                    Text(L10n.text("No saved memory.")).foregroundStyle(.secondary)
                 }
                 ForEach(workspace.memories) { record in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(record.key).desktopUIFont(.body, weight: .medium)
                         SettingsActions {
-                            Button("Edit") { editor = MemoryEditorEntry(record: record) }
-                            Button("Delete", role: .destructive) { deleting = record }
+                            Button(L10n.text("Edit")) { editor = MemoryEditorEntry(record: record) }
+                            Button(L10n.text("Delete"), role: .destructive) { deleting = record }
                         }
                         Text(record.value).textSelection(.enabled)
                         Text(record.source).desktopUIFont(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
-                        Text("\(scopeName(record.scope)) · \(record.sensitivity == .localOnly ? "Local only" : "Cloud eligible") · \(record.updatedAt.formatted(date: .abbreviated, time: .omitted))")
+                        let date = record.updatedAt.formatted(.dateTime.year().month(.abbreviated).day().locale(L10n.locale))
+                        Text("\(scopeName(record.scope)) · \(record.sensitivity == .localOnly ? L10n.text("Local only") : L10n.text("Cloud eligible")) · \(date)")
                             .desktopUIFont(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -351,24 +353,24 @@ private struct MemorySettingsView: View {
         .sheet(item: $editor) { entry in
             MemoryEditor(workspace: workspace, existing: entry.record)
         }
-        .confirmationDialog("Delete this memory?", isPresented: Binding(
+        .confirmationDialog(L10n.text("Delete this memory?"), isPresented: Binding(
             get: { deleting != nil },
             set: { if !$0 { deleting = nil } }
         ), presenting: deleting) { record in
-            Button("Delete", role: .destructive) { Task { await workspace.deleteMemory(record.id) } }
+            Button(L10n.text("Delete"), role: .destructive) { Task { await workspace.deleteMemory(record.id) } }
         } message: { record in
             Text(record.key)
         }
     }
 
     private func scopeName(_ scope: String) -> String {
-        if scope == "global" { return "Global" }
+        if scope == "global" { return L10n.text("Global") }
         let components = scope.split(separator: ":", maxSplits: 1)
         guard components.count == 2, let id = UUID(uuidString: String(components[1])) else { return scope }
         if components[0] == "project" {
-            return workspace.state.projects.first { $0.id == id }?.name ?? "Project"
+            return workspace.state.projects.first { $0.id == id }?.name ?? L10n.text("Project")
         }
-        return workspace.state.threads.first { $0.id == id }?.title ?? "Area"
+        return workspace.state.threads.first { $0.id == id }?.title ?? L10n.text("Area")
     }
 }
 
@@ -390,16 +392,16 @@ struct MemoryEditor: View {
     @ViewState private var sensitivity = "localOnly"
 
     var body: some View {
-        SettingsFormSheet(title: existing == nil ? "Add memory" : "Edit memory", idealWidth: 470) {
-            SettingsField("Name") {
+        SettingsFormSheet(title: existing == nil ? L10n.text("Add memory") : L10n.text("Edit memory"), idealWidth: 470) {
+            SettingsField(L10n.text("Name")) {
                 TextField("", text: $key).disabled(existing != nil)
             }
-            SettingsField("Value") {
+            SettingsField(L10n.text("Value")) {
                 TextField("", text: $value, axis: .vertical).lineLimit(3...7)
             }
-            SettingsField("Scope") {
+            SettingsField(L10n.text("Scope")) {
                 Picker("", selection: $scope) {
-                    Text("Global").tag("global")
+                    Text(L10n.text("Global")).tag("global")
                     ForEach(workspace.state.projects) { project in
                         Text(project.name).tag("project:\(project.id.uuidString.lowercased())")
                     }
@@ -410,16 +412,16 @@ struct MemoryEditor: View {
                 .labelsHidden()
                 .disabled(existing != nil)
             }
-            SettingsField("Sharing") {
+            SettingsField(L10n.text("Sharing")) {
                 Picker("", selection: $sensitivity) {
-                    Text("Local only").tag("localOnly")
-                    Text("Eligible for approved cloud use").tag("cloudAllowed")
+                    Text(L10n.text("Local only")).tag("localOnly")
+                    Text(L10n.text("Eligible for approved cloud use")).tag("cloudAllowed")
                 }
                 .labelsHidden()
             }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Save memory") {
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Save memory")) {
                 Task {
                     if await workspace.saveMemory(MemoryRequest(
                         key: key.trimmed, value: value.trimmed, scope: scope, sensitivity: sensitivity,
@@ -453,18 +455,18 @@ private struct AppearanceSettingsView: View {
 
     var body: some View {
         Form {
-            Picker("Theme", selection: $appearance) {
+            Picker(L10n.text("Theme"), selection: $appearance) {
                 ForEach(DesktopAppearance.allCases) { appearance in
-                    Text(appearance.rawValue.capitalized).tag(appearance)
+                    Text(L10n.lookup(appearance.rawValue.capitalized)).tag(appearance)
                 }
             }
 
-            Section("Font sizes") {
-                fontSize("Interface", value: $uiSize, in: DesktopTypography.uiRange)
-                fontSize("Code", value: $codeSize, in: DesktopTypography.codeRange)
-                fontSize("Content", value: $contentSize, in: DesktopTypography.contentRange)
+            Section(L10n.text("Font sizes")) {
+                fontSize(L10n.text("Interface"), value: $uiSize, in: DesktopTypography.uiRange)
+                fontSize(L10n.text("Code"), value: $codeSize, in: DesktopTypography.codeRange)
+                fontSize(L10n.text("Content"), value: $contentSize, in: DesktopTypography.contentRange)
 
-                Button("Reset font sizes") {
+                Button(L10n.text("Reset font sizes")) {
                     uiSize = DesktopTypography.defaultUISize
                     codeSize = DesktopTypography.defaultCodeSize
                     contentSize = DesktopTypography.defaultContentSize
@@ -482,11 +484,11 @@ private struct AppearanceSettingsView: View {
     private func fontSize(_ title: String, value: Binding<Int>, in range: ClosedRange<Int>) -> some View {
         Stepper(value: value, in: range) {
             LabeledContent(title) {
-                Text("\(value.wrappedValue) pt").monospacedDigit()
+                Text(L10n.text("\(value.wrappedValue) pt")).monospacedDigit()
             }
         }
         .accessibilityLabel(title)
-        .accessibilityValue("\(value.wrappedValue) points")
+        .accessibilityValue(L10n.text("\(value.wrappedValue) points"))
     }
 }
 
@@ -495,10 +497,13 @@ private struct ApplicationSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Version") {
-                LabeledContent("Aides", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development")
+            Section {
+                LanguagePicker()
+            }
+            Section(L10n.text("Version")) {
+                LabeledContent("Aides", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? L10n.text("Development"))
                 if updates.isAvailable {
-                    Button("Check for updates…") { updates.check() }
+                    Button(L10n.text("Check for updates…")) { updates.check() }
                 }
             }
         }
@@ -513,22 +518,22 @@ struct ActivityView: View {
         let workerRuns = state.workerRuns
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageHeading("Activity", description: "Usage recorded by the server.")
+                PageHeading(L10n.text("Activity"), description: L10n.text("Usage recorded by the server."))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 177), spacing: 12)], spacing: 12) {
-                    metric("Requests", value: state.metrics.requests.formatted(), icon: "arrow.left.arrow.right")
-                    metric("Input tokens", value: state.metrics.inputTokens.formatted(), icon: "text.word.spacing")
-                    metric("Output tokens", value: state.metrics.outputTokens.formatted(), icon: "text.alignleft")
-                    metric("Storage", value: bytes(state.metrics.storageBytes), icon: "internaldrive")
-                    metric("Network", value: bytes(state.metrics.networkBytes), icon: "network")
-                    metric("Server memory", value: bytes(state.metrics.processMemoryBytes), icon: "memorychip")
+                    metric(L10n.text("Requests"), value: state.metrics.requests.formatted(), icon: "arrow.left.arrow.right")
+                    metric(L10n.text("Input tokens"), value: state.metrics.inputTokens.formatted(), icon: "text.word.spacing")
+                    metric(L10n.text("Output tokens"), value: state.metrics.outputTokens.formatted(), icon: "text.alignleft")
+                    metric(L10n.text("Storage"), value: bytes(state.metrics.storageBytes), icon: "internaldrive")
+                    metric(L10n.text("Network"), value: bytes(state.metrics.networkBytes), icon: "network")
+                    metric(L10n.text("Server memory"), value: bytes(state.metrics.processMemoryBytes), icon: "memorychip")
                 }
                 Divider()
-                Text("Worker runs").desktopUIFont(.headline)
-                LabeledContent("Active", value: workerRuns.filter { !$0.isFinished }.count.formatted())
-                LabeledContent("Completed", value: workerRuns.filter { $0.status == .completed }.count.formatted())
-                LabeledContent("Failed", value: workerRuns.filter { $0.status == .failed }.count.formatted())
+                Text(L10n.text("Worker runs")).desktopUIFont(.headline)
+                LabeledContent(L10n.text("Active"), value: workerRuns.filter { !$0.isFinished }.count.formatted())
+                LabeledContent(L10n.text("Completed"), value: workerRuns.filter { $0.status == .completed }.count.formatted())
+                LabeledContent(L10n.text("Failed"), value: workerRuns.filter { $0.status == .failed }.count.formatted())
                 if state.chatGPTAccount != nil {
-                    Link("Manage ChatGPT plan usage", destination: ChatGPTLinks.usage)
+                    Link(L10n.text("Manage ChatGPT plan usage"), destination: ChatGPTLinks.usage)
                         .desktopUIFont(.callout)
                 }
             }

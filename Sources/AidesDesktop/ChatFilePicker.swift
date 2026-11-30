@@ -8,9 +8,9 @@ enum ChatFilePicker {
         guard existing.count < ChatFileAttachment.maximumCount else { throw ChatAttachmentError.count }
 
         let panel = NSOpenPanel()
-        panel.title = "Attach files and folders"
-        panel.prompt = "Attach"
-        panel.message = "Select UTF-8 text files or folders. A folder shares only its immediate file and folder names."
+        panel.title = L10n.text("Attach files and folders")
+        panel.prompt = L10n.text("Attach")
+        panel.message = L10n.text("Select UTF-8 text files or folders. A folder shares only its immediate file and folder names.")
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true

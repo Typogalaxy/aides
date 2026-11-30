@@ -10,7 +10,11 @@ final class ComputerAppshotCapture {
     private static let hotKey = EventHotKeyID(signature: 0x41494453, id: 1)
 
     private(set) var draft: AppshotDraft?
-    private(set) var error: String?
+    private var errorMessage: String?
+    private(set) var error: String? {
+        get { errorMessage.map(L10n.error) }
+        set { errorMessage = newValue }
+    }
     private(set) var isEnabled = false
     private(set) var isCapturing = false
     var includeImages = false

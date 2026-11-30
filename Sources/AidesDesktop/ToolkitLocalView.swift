@@ -19,57 +19,57 @@ struct ToolkitLocalView: View {
 
     var body: some View {
         Form {
-            Section("Aides data tools") {
-                Picker("Action", selection: $actionID) {
-                    Text("Choose an action").tag(String?.none)
+            Section(L10n.text("Aides data tools")) {
+                Picker(L10n.text("Action"), selection: $actionID) {
+                    Text(L10n.text("Choose an action")).tag(String?.none)
                     ForEach(actions) { action in
-                        Text(action.title).tag(Optional(action.id))
+                        Text(action.localizedTitle).tag(Optional(action.id))
                     }
                 }
                 if let action {
                     if action.requiresProject {
-                        Picker("Project", selection: $projectID) {
-                            Text("Choose a project").tag(UUID?.none)
+                        Picker(L10n.text("Project"), selection: $projectID) {
+                            Text(L10n.text("Choose a project")).tag(UUID?.none)
                             ForEach(workspace.state.projects) { project in
                                 Text(project.name).tag(Optional(project.id))
                             }
                         }
                     } else if action.id == "memory.search" {
-                        Picker("Conversation scope", selection: $threadID) {
-                            Text("Global").tag(UUID?.none)
+                        Picker(L10n.text("Conversation scope"), selection: $threadID) {
+                            Text(L10n.text("Global")).tag(UUID?.none)
                             ForEach(workspace.state.threads.filter { $0.role != .secretary }) { conversation in
                                 Text(conversation.title).tag(Optional(conversation.id))
                             }
                         }
                     }
-                    if action.acceptsQuery { TextField("Search terms", text: $query) }
-                    if action.acceptsPath { TextField("Relative path", text: $path, prompt: Text(".")) }
-                    Button("Run lookup") { Task { await lookup(action) } }
+                    if action.acceptsQuery { TextField(L10n.text("Search terms"), text: $query) }
+                    if action.acceptsPath { TextField(L10n.text("Relative path"), text: $path, prompt: Text(".")) }
+                    Button(L10n.text("Run lookup")) { Task { await lookup(action) } }
                         .disabled(action.requiresProject && projectID == nil)
                 }
                 if actions.isEmpty {
-                    Button("Refresh actions") { Task { await loadActions() } }
+                    Button(L10n.text("Refresh actions")) { Task { await loadActions() } }
                 }
             }
             .disabled(busy)
-            Section("Schedules") {
-                Button("Create schedule…") { showsSchedule = true }
+            Section(L10n.text("Schedules")) {
+                Button(L10n.text("Create schedule…")) { showsSchedule = true }
             }
             if let error {
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(L10n.error(error), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                 }
             }
             if let items {
-                Section("Results") {
-                    if items.isEmpty { Text("No results.").foregroundStyle(.secondary) }
+                Section(L10n.text("Results")) {
+                    if items.isEmpty { Text(L10n.text("No results.")).foregroundStyle(.secondary) }
                     ForEach(items) { item in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title).desktopUIFont(.body, weight: .medium)
                             if let date = item.date {
-                                Text(date.formatted(date: .abbreviated, time: .shortened))
+                                Text(date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: L10n.locale)))
                                     .desktopUIFont(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -77,7 +77,7 @@ struct ToolkitLocalView: View {
                                 Text(source).desktopUIFont(.caption).foregroundStyle(.secondary)
                             }
                             if let detail = item.detail, !detail.isEmpty {
-                                DisclosureGroup("Details") {
+                                DisclosureGroup(L10n.text("Details")) {
                                     ScrollView {
                                         Text(detail)
                                             .desktopUIFont(.caption, design: .monospaced)
@@ -143,6 +143,8 @@ struct ToolkitLocalAction: Decodable, Identifiable, Sendable {
     let requiresProject: Bool
     let acceptsPath: Bool
     let acceptsQuery: Bool
+
+    var localizedTitle: String { L10n.lookup(title) }
 }
 
 struct ToolkitLocalCatalog: Decodable, Sendable {

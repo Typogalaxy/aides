@@ -444,8 +444,8 @@ final class Workspace {
     }
 
     func toolkitDeviceName(_ id: UUID) -> String {
-        if id == deviceID { return "This Mac" }
-        return state.devices.first { $0.id == id }?.name ?? "Paired Mac"
+        if id == deviceID { return L10n.text("This Mac") }
+        return state.devices.first { $0.id == id }?.name ?? L10n.text("Paired Mac")
     }
 
     func toolkitPost<Body: Encodable & Sendable, Response: Decodable & Sendable>(

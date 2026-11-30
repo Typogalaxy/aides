@@ -13,11 +13,11 @@ struct NewReviewSheet: View {
     @ViewState private var modelIDs = Set<UUID>()
 
     var body: some View {
-        WorkFormSheet("Review a complex task", description: "Each selected model interprets the same task independently. Compare its assumptions before assigning the work.") {
-            TextField("Title", text: $title)
-            TextField("Task instructions", text: $instruction, axis: .vertical)
+        WorkFormSheet(L10n.text("Review a complex task"), description: L10n.text("Each selected model interprets the same task independently. Compare its assumptions before assigning the work.")) {
+            TextField(L10n.text("Title"), text: $title)
+            TextField(L10n.text("Task instructions"), text: $instruction, axis: .vertical)
                 .lineLimit(3...7)
-            Section("Select two to four models") {
+            Section(L10n.text("Select two to four models")) {
                 ForEach(workspace.state.models) { model in
                     Toggle(isOn: Binding(
                         get: { modelIDs.contains(model.id) },
@@ -37,12 +37,12 @@ struct NewReviewSheet: View {
                     .disabled(modelIDs.count >= 4 && !modelIDs.contains(model.id))
                 }
             }
-            Text("Cloud models require approval before receiving the instructions.")
+            Text(L10n.text("Cloud models require approval before receiving the instructions."))
                 .desktopUIFont(.caption)
                 .foregroundStyle(.secondary)
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Start review") {
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Start review")) {
                 Task {
                     let selected = workspace.state.models.filter { modelIDs.contains($0.id) }.map(\.id)
                     if let id = await workspace.createReview(ReviewRequest(
@@ -83,18 +83,18 @@ struct ReviewDetails: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             Divider()
-            round("Independent interpretations", tasks: firstRound)
+            round(L10n.text("Independent interpretations"), tasks: firstRound)
             if !followUp.isEmpty {
                 Divider()
-                round("After clarification", tasks: followUp)
+                round(L10n.text("After clarification"), tasks: followUp)
             }
             if review.status == .waiting && followUp.isEmpty {
                 Divider()
                 if firstRound.contains(where: { $0.status == .completed && $0.result?.trimmed.isEmpty == false }) {
-                    TextField("Clarification", text: $clarification, axis: .vertical)
+                    TextField(L10n.text("Clarification"), text: $clarification, axis: .vertical)
                         .lineLimit(3...6)
                         .textFieldStyle(.roundedBorder)
-                    Button("Send clarification") {
+                    Button(L10n.text("Send clarification")) {
                         Task {
                             if await workspace.clarifyReview(review.id, clarification: clarification.trimmed) {
                                 clarification = ""
@@ -104,7 +104,7 @@ struct ReviewDetails: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(clarification.trimmed.isEmpty || workspace.isWorking)
                 }
-                Button("Finish review") { Task { await workspace.finishReview(review.id) } }
+                Button(L10n.text("Finish review")) { Task { await workspace.finishReview(review.id) } }
                     .disabled(workspace.isWorking)
             }
         }
@@ -115,7 +115,7 @@ struct ReviewDetails: View {
             Text(name).desktopUIFont(.headline)
             ForEach(tasks) { task in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(workspace.state.models.first { $0.id == task.modelID }?.name ?? task.title)
+                    Text(workspace.state.models.first { $0.id == task.modelID }?.name ?? workerTitle(task))
                         .desktopUIFont(.callout, weight: .medium)
                         .fixedSize(horizontal: false, vertical: true)
                     TaskStatusView(task: task)
@@ -123,7 +123,7 @@ struct ReviewDetails: View {
                         ApprovalDetails(workspace: workspace, task: task)
                     }
                     if let error = task.error {
-                        Text(error)
+                        Text(L10n.error(error))
                             .desktopUIFont(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -136,7 +136,7 @@ struct ReviewDetails: View {
                             .textSelection(.enabled)
                     }
                     if task.status == .waiting {
-                        Button("Resume run") { Task { await workspace.resume(task.id) } }
+                        Button(L10n.text("Resume run")) { Task { await workspace.resume(task.id) } }
                             .disabled(workspace.isWorking)
                     }
                 }
@@ -155,14 +155,14 @@ struct ApprovalDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Cloud approval").desktopUIFont(.headline)
+            Text(L10n.text("Cloud approval")).desktopUIFont(.headline)
             if let provider = workspace.state.models.first(where: { $0.id == task.modelID }) {
-                WorkField(label: "Provider", value: provider.kindLabel)
+                WorkField(label: L10n.text("Provider"), value: provider.kindLabel)
             }
             if let project = workspace.state.projects.first(where: { $0.id == task.projectID }) {
-                WorkField(label: "Project", value: project.name)
+                WorkField(label: L10n.text("Project"), value: project.name)
             }
-            Text(includesFiles ? "The following instructions and the listed file contents will be sent to the provider." : "The following task instructions will be sent to the provider.")
+            Text(includesFiles ? L10n.text("The following instructions and the listed file contents will be sent to the provider.") : L10n.text("The following task instructions will be sent to the provider."))
                 .desktopUIFont(.caption)
                 .foregroundStyle(.secondary)
             Text(task.instruction)
@@ -170,14 +170,14 @@ struct ApprovalDetails: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             if let memories = task.sharedMemories, !memories.isEmpty {
-                Text("Saved information to send").desktopUIFont(.callout, weight: .semibold)
+                Text(L10n.text("Saved information to send")).desktopUIFont(.callout, weight: .semibold)
                 ForEach(memories) { memory in
                     WorkField(label: memory.key, value: memory.value)
                 }
             }
             HStack {
-                Button("Deny") { Task { await workspace.approve(task.id, approved: false) } }
-                Button("Allow run") { Task { await workspace.approve(task.id, approved: true) } }
+                Button(L10n.text("Deny")) { Task { await workspace.approve(task.id, approved: false) } }
+                Button(L10n.text("Allow run")) { Task { await workspace.approve(task.id, approved: true) } }
                     .buttonStyle(.borderedProminent)
             }
             .disabled(workspace.isWorking)

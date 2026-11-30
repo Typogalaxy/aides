@@ -22,19 +22,19 @@ struct ToolkitMailAccountPicker: View {
             Label(selectedAccount?.label ?? label, systemImage: "envelope")
                 .lineLimit(1)
         }
-        .help("Authorize one local draft proposal from a selected account.")
+        .help(L10n.text("Authorize one local draft proposal from a selected account."))
         .popover(isPresented: $isOpen, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Draft mail from").desktopUIFont(.headline)
-                Text("Review the prepared draft in Toolkit before sending.")
+                Text(L10n.text("Draft mail from")).desktopUIFont(.headline)
+                Text(L10n.text("Review the prepared draft in Toolkit before sending."))
                     .desktopUIFont(.caption).foregroundStyle(.secondary)
                 if loading {
                     ProgressView().controlSize(.small)
                 } else if let error {
-                    Text(error).desktopUIFont(.caption).foregroundStyle(.orange).textSelection(.enabled)
-                    Button("Retry") { Task { await load() } }
+                    Text(L10n.error(error)).desktopUIFont(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                    Button(L10n.text("Retry")) { Task { await load() } }
                 } else if accounts.isEmpty {
-                    Text("No account is available for sending.").foregroundStyle(.secondary)
+                    Text(L10n.text("No account is available for sending.")).foregroundStyle(.secondary)
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 4) {
@@ -62,7 +62,7 @@ struct ToolkitMailAccountPicker: View {
                     .frame(maxHeight: 210)
                 }
                 if selection != nil {
-                    Button("Clear account") {
+                    Button(L10n.text("Clear account")) {
                         selection = nil
                         isOpen = false
                     }
@@ -101,12 +101,12 @@ struct ToolkitMailSuggestionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Label("Mail draft proposal", systemImage: "envelope")
+            Label(L10n.text("Mail draft proposal"), systemImage: "envelope")
                 .desktopUIFont(.callout, weight: .medium)
-            LabeledContent("Account", value: prepared?.accountAddress ?? suggestion.accountID)
-            LabeledContent("To", value: suggestion.to.joined(separator: ", "))
-            LabeledContent("Subject", value: suggestion.subject)
-            DisclosureGroup("Message") {
+            LabeledContent(L10n.text("Account"), value: prepared?.accountAddress ?? suggestion.accountID)
+            LabeledContent(L10n.text("To"), value: suggestion.to.joined(separator: ", "))
+            LabeledContent(L10n.text("Subject"), value: suggestion.subject)
+            DisclosureGroup(L10n.text("Message")) {
                 ScrollView {
                     Text(verbatim: suggestion.body)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -116,12 +116,12 @@ struct ToolkitMailSuggestionView: View {
             if let prepared {
                 Text(status(prepared)).foregroundStyle(.secondary)
             } else if !unavailable {
-                Button("Prepare for mail review") {
+                Button(L10n.text("Prepare for mail review")) {
                     Task { prepared = await workspace.prepareToolkitMail(suggestedBy: requestID) }
                 }
                 .disabled(workspace.isWorking)
             } else {
-                Text("This proposal is unavailable.").foregroundStyle(.secondary)
+                Text(L10n.text("This proposal is unavailable.")).foregroundStyle(.secondary)
             }
         }
         .desktopUIFont(.callout)
@@ -132,11 +132,11 @@ struct ToolkitMailSuggestionView: View {
 
     private func status(_ draft: ToolkitMailDraft) -> String {
         switch draft.status {
-        case .awaitingConfirmation: "Prepared. Review and send from Settings → Toolkit → Mail."
-        case .sending: "Sending. Check the receipt in Toolkit → Mail."
-        case .submitted: "Submitted to the provider."
-        case .declined: "Declined in Toolkit → Mail."
-        case .interrupted: "Outcome unknown. Check the provider’s Sent folder."
+        case .awaitingConfirmation: L10n.text("Prepared. Review and send from Settings → Toolkit → Mail.")
+        case .sending: L10n.text("Sending. Check the receipt in Toolkit → Mail.")
+        case .submitted: L10n.text("Submitted to the provider.")
+        case .declined: L10n.text("Declined in Toolkit → Mail.")
+        case .interrupted: L10n.text("Outcome unknown. Check the provider’s Sent folder.")
         }
     }
 }

@@ -10,7 +10,24 @@ import Sparkle
 @MainActor
 @Observable
 final class DesktopUpdates {
-    private(set) var manualMessage: String?
+    private var manualStatus: ManualStatus?
+
+    var manualMessage: String? {
+        switch manualStatus {
+        case .checking: L10n.text("An update check is already in progress.")
+        case .available(let version): L10n.text("Aides \(version) is available to download.")
+        case .upToDate: L10n.text("There is no newer macOS installer available for this Mac.")
+        case .failed: L10n.text("Could not check GitHub for updates. Try again later.")
+        case nil: nil
+        }
+    }
+
+    private enum ManualStatus {
+        case checking
+        case available(String)
+        case upToDate
+        case failed
+    }
     private var githubUpdate: GitHubReleaseUpdate.Available?
     private var sparkleHasUpdate = false
     @ObservationIgnored private var scheduledCheck: Task<Void, Never>?
@@ -97,11 +114,11 @@ final class DesktopUpdates {
         }
     }
 
-    func dismissManualMessage() { manualMessage = nil }
+    func dismissManualMessage() { manualStatus = nil }
 
     private func refreshGitHubRelease(showStatus: Bool) async {
         guard !checkingGitHub else {
-            if showStatus { manualMessage = "An update check is already in progress." }
+            if showStatus { manualStatus = .checking }
             return
         }
         checkingGitHub = true
@@ -118,13 +135,13 @@ final class DesktopUpdates {
             githubUpdate = latest.update(after: installedVersion, architecture: Self.architecture)
             if showStatus {
                 if let githubUpdate {
-                    manualMessage = "Aides \(githubUpdate.version) is available to download."
+                    manualStatus = .available(githubUpdate.version)
                 } else {
-                    manualMessage = "There is no newer macOS installer available for this Mac."
+                    manualStatus = .upToDate
                 }
             }
         } catch {
-            if showStatus { manualMessage = "Could not check GitHub for updates. Try again later." }
+            if showStatus { manualStatus = .failed }
         }
     }
 

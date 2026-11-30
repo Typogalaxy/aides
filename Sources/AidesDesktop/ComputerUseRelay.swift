@@ -8,7 +8,11 @@ import Observation
 @Observable
 final class ComputerUseRelay {
     private(set) var runs: [ComputerRun] = []
-    private(set) var error: String?
+    private var errorMessage: String?
+    private(set) var error: String? {
+        get { errorMessage.map(L10n.error) }
+        set { errorMessage = newValue }
+    }
     private(set) var isSending = false
     private(set) var isUnavailable = false
     private(set) var localPreview: ComputerRunPreview?

@@ -21,6 +21,7 @@ struct AidesDesktopApp: App {
             WorkspaceView(workspace: workspace, updates: updates)
                 .font(typography.uiFont(.body))
                 .environment(\.desktopTypography, typography)
+                .environment(\.locale, L10n.locale)
                 .preferredColorScheme(appearance.colorScheme)
                 .frame(minWidth: 820, minHeight: 550)
                 .task {
@@ -30,8 +31,8 @@ struct AidesDesktopApp: App {
         }
         .defaultSize(width: 1230, height: 800)
         .commands {
-            CommandMenu("Computer Use") {
-                Button("Pause Desktop Task") {
+            CommandMenu(L10n.text("Computer Use")) {
+                Button(L10n.text("Pause Desktop Task")) {
                     if let run = workspace.computerRelay.activeLocalRun {
                         Task { await workspace.computerRelay.control(run, .pause) }
                     }
@@ -41,7 +42,7 @@ struct AidesDesktopApp: App {
             }
             CommandGroup(after: .appInfo) {
                 if updates.isAvailable {
-                    Button("Check for Updates…") { updates.check() }
+                    Button(L10n.text("Check for Updates…")) { updates.check() }
                 }
             }
         }

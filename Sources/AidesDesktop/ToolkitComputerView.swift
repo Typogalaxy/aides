@@ -23,43 +23,43 @@ struct ToolkitComputerView: View {
 
     var body: some View {
         Form {
-            Section("App on this Mac") {
-                Button("Refresh running apps", action: refreshApps)
-                Picker("App", selection: $appPID) {
-                    Text("Choose an app").tag(pid_t?.none)
+            Section(L10n.text("App on this Mac")) {
+                Button(L10n.text("Refresh running apps"), action: refreshApps)
+                Picker(L10n.text("App"), selection: $appPID) {
+                    Text(L10n.text("Choose an app")).tag(pid_t?.none)
                     ForEach(availableApps) { app in
                         Text(app.name).tag(Optional(app.id))
                     }
                 }
                 if let app = availableApps.first(where: { $0.id == appPID }) {
                     ComputerActionRow {
-                        Button("Review activation…") { action = .activate(app) }
-                        Button("Choose a window…") { Task { await listWindows(for: app) } }
+                        Button(L10n.text("Review activation…")) { action = .activate(app) }
+                        Button(L10n.text("Choose a window…")) { Task { await listWindows(for: app) } }
                     }
                 }
                 if windows.isEmpty && availableApps.isEmpty {
-                    Text("Open an app such as TextEdit, Preview, Calculator, or Dictionary first.")
+                    Text(L10n.text("Open an app such as TextEdit, Preview, Calculator, or Dictionary first."))
                         .foregroundStyle(.secondary)
                 }
             }
             if !windows.isEmpty, let app = availableApps.first(where: { $0.id == appPID }) {
-                Section("Window preview") {
-                    Picker("Window", selection: $windowID) {
-                        Text("Choose a window").tag(CGWindowID?.none)
+                Section(L10n.text("Window preview")) {
+                    Picker(L10n.text("Window"), selection: $windowID) {
+                        Text(L10n.text("Choose a window")).tag(CGWindowID?.none)
                         ForEach(windows) { window in
                             Text(window.title).tag(Optional(window.id))
                         }
                     }
                     if let window = windows.first(where: { $0.id == windowID }) {
-                        Button("Review snapshot…") { action = .snapshot(app, window) }
+                        Button(L10n.text("Review snapshot…")) { action = .snapshot(app, window) }
                         if app.bundleID == CalculatorButton.bundleID {
                             if accessibilityEnabled {
-                                Picker("Calculator key", selection: $digit) {
+                                Picker(L10n.text("Calculator key"), selection: $digit) {
                                     ForEach(0...9, id: \.self) { digit in Text(String(digit)).tag(digit) }
                                 }
-                                Button("Review Calculator keypress…") { action = .calculatorDigit(app, window, digit) }
+                                Button(L10n.text("Review Calculator keypress…")) { action = .calculatorDigit(app, window, digit) }
                             } else {
-                                Button("Allow Calculator control…") { requestAccessibility() }
+                                Button(L10n.text("Allow Calculator control…")) { requestAccessibility() }
                             }
                         }
                     }
@@ -68,8 +68,8 @@ struct ToolkitComputerView: View {
                             .resizable()
                             .scaledToFit()
                             .frame(maxWidth: .infinity, maxHeight: 360, alignment: .leading)
-                            .accessibilityLabel("Approved window preview")
-                        Button("Clear preview") { self.snapshot = nil }
+                            .accessibilityLabel(L10n.text("Approved window preview"))
+                        Button(L10n.text("Clear preview")) { self.snapshot = nil }
                     }
                 }
             }
@@ -78,7 +78,7 @@ struct ToolkitComputerView: View {
             }
             if let error {
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(L10n.error(error), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                 }
@@ -97,7 +97,7 @@ struct ToolkitComputerView: View {
             appPID = nil
             action = nil
         }
-        .confirmationDialog("Approve one desktop action?", isPresented: Binding(
+        .confirmationDialog(L10n.text("Approve one desktop action?"), isPresented: Binding(
             get: { action != nil },
             set: { if !$0 { action = nil } }
         ), presenting: action) { action in
@@ -138,9 +138,9 @@ struct ToolkitComputerView: View {
             guard appPID == app.id, !Task.isCancelled else { return }
             windows = content.windows.filter { Self.isWindow($0, in: app) }.map {
                 let title = $0.title?.trimmed ?? ""
-                return DesktopWindow(id: $0.windowID, title: title.isEmpty ? "Window \($0.windowID)" : title)
+                return DesktopWindow(id: $0.windowID, title: title.isEmpty ? L10n.text("Window \($0.windowID)") : title)
             }
-            if windows.isEmpty { status = "No on-screen windows are available for this app." }
+            if windows.isEmpty { status = L10n.text("No on-screen windows are available for this app.") }
         } catch {
             self.error = error.localizedDescription
         }
@@ -160,7 +160,7 @@ struct ToolkitComputerView: View {
                       current.activate() else { throw DesktopAccessError.unavailable }
             case .calculatorDigit(let app, let selected, let digit):
                 try await pressCalculatorDigit(digit, app: app, window: selected)
-                status = "Pressed \(digit) in Calculator."
+                status = L10n.text("Pressed \(digit) in Calculator.")
             case .snapshot(let app, let selected):
                 guard CGPreflightScreenCaptureAccess() else { throw DesktopAccessError.permission }
                 let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
@@ -186,7 +186,7 @@ struct ToolkitComputerView: View {
     private func requestAccessibility() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         accessibilityEnabled = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
-        status = accessibilityEnabled ? nil : "Grant Aides Accessibility access in System Settings, then use this button again."
+        status = accessibilityEnabled ? nil : L10n.text("Grant Aides Accessibility access in System Settings, then use this button again.")
     }
 
     private func pressCalculatorDigit(_ digit: Int, app: DesktopApp, window selected: DesktopWindow) async throws {
@@ -245,17 +245,17 @@ private enum DesktopAction {
 
     var button: String {
         switch self {
-        case .activate: "Confirm and activate"
-        case .snapshot: "Confirm and capture"
-        case .calculatorDigit(_, _, let digit): "Confirm and press \(digit)"
+        case .activate: L10n.text("Confirm and activate")
+        case .snapshot: L10n.text("Confirm and capture")
+        case .calculatorDigit(_, _, let digit): L10n.text("Confirm and press \(digit)")
         }
     }
 
     var summary: String {
         switch self {
-        case .activate(let app): "Bring \(app.name) to the front."
-        case .snapshot(let app, let window): "Take one local snapshot of \(window.title) in \(app.name)."
-        case .calculatorDigit(_, let window, let digit): "Bring \(window.title) to the front and press Calculator’s \(digit) button once."
+        case .activate(let app): L10n.text("Bring \(app.name) to the front.")
+        case .snapshot(let app, let window): L10n.text("Take one local snapshot of \(window.title) in \(app.name).")
+        case .calculatorDigit(_, let window, let digit): L10n.text("Bring \(window.title) to the front and press Calculator’s \(digit) button once.")
         }
     }
 }
@@ -265,11 +265,11 @@ private enum DesktopAccessError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .permission: "Allow screen recording in macOS Privacy & Security to preview one selected window."
-        case .unavailable: "The app or window is no longer available. Choose it again."
-        case .accessibilityPermission: "Allow Accessibility access in macOS Privacy & Security to press a Calculator button."
-        case .calculatorSelection: "The selected Calculator window or numeric button could not be verified. Keep only that Calculator window open and try again."
-        case .calculatorPress: "Calculator did not confirm the press. Check its display before trying again."
+        case .permission: L10n.text("Allow screen recording in macOS Privacy & Security to preview one selected window.")
+        case .unavailable: L10n.text("The app or window is no longer available. Choose it again.")
+        case .accessibilityPermission: L10n.text("Allow Accessibility access in macOS Privacy & Security to press a Calculator button.")
+        case .calculatorSelection: L10n.text("The selected Calculator window or numeric button could not be verified. Keep only that Calculator window open and try again.")
+        case .calculatorPress: L10n.text("Calculator did not confirm the press. Check its display before trying again.")
         }
     }
 }

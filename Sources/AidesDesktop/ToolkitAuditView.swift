@@ -10,14 +10,14 @@ struct ToolkitAuditView: View {
 
     var body: some View {
         Form {
-            Section("Recent Toolkit requests") {
-                Button("Refresh activity") { Task { await refresh() } }
+            Section(L10n.text("Recent Toolkit requests")) {
+                Button(L10n.text("Refresh activity")) { Task { await refresh() } }
                     .disabled(isLoading)
                 if entries.isEmpty && !isLoading && error == nil {
-                    Text("No Toolkit requests recorded.").foregroundStyle(.secondary)
+                    Text(L10n.text("No Toolkit requests recorded.")).foregroundStyle(.secondary)
                 }
                 if let error {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(L10n.error(error), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                 }
@@ -25,7 +25,7 @@ struct ToolkitAuditView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         LabeledContent(entry.action, value: "HTTP \(entry.status)")
                             .desktopUIFont(.callout, design: .monospaced)
-                        Text("\(workspace.toolkitDeviceName(entry.deviceID)) · \(entry.date.formatted(date: .abbreviated, time: .shortened))")
+                        Text("\(workspace.toolkitDeviceName(entry.deviceID)) · \(entry.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: L10n.locale)))")
                             .desktopUIFont(.caption)
                             .foregroundStyle(.secondary)
                     }

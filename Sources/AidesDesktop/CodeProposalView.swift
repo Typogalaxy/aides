@@ -25,20 +25,20 @@ struct NewCodeProposalSheet: View {
     }
 
     var body: some View {
-        WorkFormSheet("Propose code changes", description: "Select the exact files the model can see. Review each proposed change before applying it.") {
-            WorkField(label: "Project", value: project.name)
-            TextField("Title", text: $title)
-            TextField("Instructions", text: $instruction, axis: .vertical).lineLimit(3...6)
-            TextField("Relative paths, one per line", text: $paths, axis: .vertical).lineLimit(3...6)
-            Picker("Model", selection: $selection) {
-                Text("Choose a model").tag(UUID?.none)
+        WorkFormSheet(L10n.text("Propose code changes"), description: L10n.text("Select the exact files the model can see. Review each proposed change before applying it.")) {
+            WorkField(label: L10n.text("Project"), value: project.name)
+            TextField(L10n.text("Title"), text: $title)
+            TextField(L10n.text("Instructions"), text: $instruction, axis: .vertical).lineLimit(3...6)
+            TextField(L10n.text("Relative paths, one per line"), text: $paths, axis: .vertical).lineLimit(3...6)
+            Picker(L10n.text("Model"), selection: $selection) {
+                Text(L10n.text("Choose a model")).tag(UUID?.none)
                 ForEach(workspace.state.models) { model in
                     Text(model.name).tag(Optional(model.id))
                 }
             }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Create proposal") {
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Create proposal")) {
                 guard let selection else { return }
                 Task {
                     let request = CodeProposalRequest(
@@ -76,7 +76,7 @@ struct CodeProposalDetails: View {
         VStack(alignment: .leading, spacing: 15) {
             if let details {
                 if task.status == .waitingApproval {
-                    Text("Review the listed files before sending them to the provider.")
+                    Text(L10n.text("Review the listed files before sending them to the provider."))
                         .desktopUIFont(.callout)
                         .foregroundStyle(.secondary)
                     sources(details.files)
@@ -89,21 +89,21 @@ struct CodeProposalDetails: View {
                     sources(details.files)
                 }
             } else if let loadError {
-                Text(loadError)
+                Text(L10n.error(loadError))
                     .desktopUIFont(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Retry") { Task { await load() } }
+                Button(L10n.text("Retry")) { Task { await load() } }
             } else {
-                ProgressView("Loading files…").controlSize(.small)
+                ProgressView(L10n.text("Loading files…")).controlSize(.small)
             }
         }
         .task(id: task.updatedAt) { await load() }
-        .confirmationDialog("Apply this file?", isPresented: Binding(
+        .confirmationDialog(L10n.text("Apply this file?"), isPresented: Binding(
             get: { pathToApply != nil },
             set: { if !$0 { pathToApply = nil } }
         ), presenting: pathToApply) { path in
-            Button("Apply file") {
+            Button(L10n.text("Apply file")) {
                 Task {
                     if await workspace.applyCodeProposal(task.id, path: path) { await load() }
                 }
@@ -115,13 +115,13 @@ struct CodeProposalDetails: View {
 
     private func sources(_ files: [CodeProposalFile]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Files in proposal").desktopUIFont(.headline)
+            Text(L10n.text("Files in proposal")).desktopUIFont(.headline)
             ForEach(files) { file in
                 DisclosureGroup {
                     if let contents = file.contents {
                         code(contents)
                     } else {
-                        Text("New file").desktopUIFont(.caption).foregroundStyle(.secondary)
+                        Text(L10n.text("New file")).desktopUIFont(.caption).foregroundStyle(.secondary)
                     }
                 } label: {
                     Text(file.path)
@@ -135,13 +135,13 @@ struct CodeProposalDetails: View {
 
     private func changes(_ details: CodeProposalDetail) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Proposed changes").desktopUIFont(.headline)
+            Text(L10n.text("Proposed changes")).desktopUIFont(.headline)
             if let summary = details.summary {
                 summaryText(summary)
             }
             Menu {
                 ForEach(details.changes) { change in
-                    let suffix = details.appliedPaths.contains(change.path) ? " · Applied" : ""
+                    let suffix = details.appliedPaths.contains(change.path) ? L10n.text(" · Applied") : ""
                     Button {
                         selection = change.path
                     } label: {
@@ -153,23 +153,23 @@ struct CodeProposalDetails: View {
                     }
                 }
             } label: {
-                Label("Choose file", systemImage: "doc.text")
+                Label(L10n.text("Choose file"), systemImage: "doc.text")
             }
             .fixedSize()
             if let change = details.changes.first(where: { $0.path == selection }) {
-                WorkField(label: "Path", value: change.path, monospaced: true)
+                WorkField(label: L10n.text("Path"), value: change.path, monospaced: true)
                 if let previous = change.originalContents {
-                    DisclosureGroup("Original text") { code(previous) }
+                    DisclosureGroup(L10n.text("Original text")) { code(previous) }
                 } else {
-                    Text("New file").desktopUIFont(.caption).foregroundStyle(.secondary)
+                    Text(L10n.text("New file")).desktopUIFont(.caption).foregroundStyle(.secondary)
                 }
-                DisclosureGroup("Proposed text", isExpanded: .constant(true)) { code(change.proposedContents) }
+                DisclosureGroup(L10n.text("Proposed text"), isExpanded: .constant(true)) { code(change.proposedContents) }
                 if details.appliedPaths.contains(change.path) {
-                    Label("Applied", systemImage: "checkmark.circle")
+                    Label(L10n.text("Applied"), systemImage: "checkmark.circle")
                         .desktopUIFont(.callout)
                         .foregroundStyle(.green)
                 } else {
-                    Button("Apply this file…") { pathToApply = change.path }
+                    Button(L10n.text("Apply this file…")) { pathToApply = change.path }
                         .buttonStyle(.borderedProminent)
                         .disabled(workspace.isWorking)
                 }
@@ -186,7 +186,7 @@ struct CodeProposalDetails: View {
 
     private func code(_ text: String) -> some View {
         ScrollView([.horizontal, .vertical]) {
-            Text(text.isEmpty ? "(Empty file)" : text)
+            Text(text.isEmpty ? L10n.text("(Empty file)") : text)
                 .desktopCodeFont()
                 .textSelection(.enabled)
                 .fixedSize(horizontal: true, vertical: true)

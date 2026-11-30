@@ -12,16 +12,16 @@ struct ToolkitGitHubWritesSection: View {
     @ViewState private var error: String?
 
     var body: some View {
-        Section("Issue and pull request approvals") {
+        Section(L10n.text("Issue and pull request approvals")) {
             SettingsActions {
                 if repository?.allowedWrites?.isEmpty == false {
-                    Button("Prepare request…") { showsCreate = true }
+                    Button(L10n.text("Prepare request…")) { showsCreate = true }
                 }
-                Button("Refresh requests") { Task { await refresh() } }
+                Button(L10n.text("Refresh requests")) { Task { await refresh() } }
             }
             .disabled(busy)
             if requests.isEmpty {
-                Text("No issue or pull request approvals are recorded. Enable writes for a repository on the Aides server to prepare a request.")
+                Text(L10n.text("No issue or pull request approvals are recorded. Enable writes for a repository on the Aides server to prepare a request."))
                     .foregroundStyle(.secondary)
             }
             ForEach(requests) { entry in
@@ -35,11 +35,11 @@ struct ToolkitGitHubWritesSection: View {
                             .foregroundStyle(entry.status == .interrupted ? .orange : .secondary)
                     }
                     Spacer()
-                    Button(entry.status == .awaitingConfirmation ? "Review…" : "Details…") { reviewing = entry }
+                    Button(entry.status == .awaitingConfirmation ? L10n.text("Review…") : L10n.text("Details…")) { reviewing = entry }
                 }
                 .padding(.vertical, 3)
             }
-            if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error { Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled) }
         }
         .task { await refresh() }
         .sheet(isPresented: $showsCreate) {
@@ -87,33 +87,33 @@ private struct AddToolkitGitHubWriteSheet: View {
     @ViewState private var error: String?
 
     var body: some View {
-        SettingsFormSheet(title: "Prepare GitHub request", idealWidth: 530) {
+        SettingsFormSheet(title: L10n.text("Prepare GitHub request"), idealWidth: 530) {
             VStack(alignment: .leading, spacing: 14) {
-                SettingsDetail("Repository", value: "\(repository.owner)/\(repository.name)")
-                Picker("Create", selection: $kind) {
+                SettingsDetail(L10n.text("Repository"), value: "\(repository.owner)/\(repository.name)")
+                Picker(L10n.text("Create"), selection: $kind) {
                     ForEach(repository.allowedWrites ?? [], id: \.self) { entry in
-                        Text(entry.title).tag(entry)
+                        Text(L10n.lookup(entry.title)).tag(entry)
                     }
                 }
-                SettingsField("Title") {
+                SettingsField(L10n.text("Title")) {
                     TextField("", text: $title)
                 }
-                SettingsField("Description") {
+                SettingsField(L10n.text("Description")) {
                     TextField("", text: $text, axis: .vertical).lineLimit(5...12)
                 }
                 if kind == .pullRequest {
-                    SettingsField("Head branch") {
+                    SettingsField(L10n.text("Head branch")) {
                         TextField("", text: $head)
                     }
-                    SettingsField("Base branch") {
+                    SettingsField(L10n.text("Base branch")) {
                         TextField("", text: $base)
                     }
                 }
             }
-            if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error { Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled) }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Save for review") { Task { await prepare() } }
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Save for review")) { Task { await prepare() } }
                 .buttonStyle(.borderedProminent)
                 .disabled(title.trimmed.isEmpty || (kind == .pullRequest && (head.trimmed.isEmpty || base.trimmed.isEmpty)))
         }
@@ -162,24 +162,24 @@ private struct ToolkitGitHubWriteReviewSheet: View {
     @ViewState private var error: String?
 
     var body: some View {
-        SettingsFormSheet(title: entry.request.kind.title, idealWidth: 540) {
-            SettingsDetail("Repository", value: "\(entry.repositoryOwner)/\(entry.repositoryName)")
-            SettingsDetail("Title", value: entry.request.title)
+        SettingsFormSheet(title: L10n.lookup(entry.request.kind.title), idealWidth: 540) {
+            SettingsDetail(L10n.text("Repository"), value: "\(entry.repositoryOwner)/\(entry.repositoryName)")
+            SettingsDetail(L10n.text("Title"), value: entry.request.title)
             if let head = entry.request.head, let base = entry.request.base {
-                SettingsDetail("Merge", value: "\(head) → \(base)")
+                SettingsDetail(L10n.text("Merge"), value: "\(head) → \(base)")
             }
-            SettingsDetail("Status", value: entry.status.title)
+            SettingsDetail(L10n.text("Status"), value: entry.status.title)
             if let url = entry.url, url.scheme == "https", url.host == "github.com" {
-                Link("Open on GitHub", destination: url)
+                Link(L10n.text("Open on GitHub"), destination: url)
             }
             Text(entry.request.body)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let error = error ?? entry.error { Text(error).foregroundStyle(.orange) }
+            if let error = error ?? entry.error { Text(L10n.error(error)).foregroundStyle(.orange) }
         } actions: {
-            Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Close")) { dismiss() }.keyboardShortcut(.cancelAction)
             if entry.status == .awaitingConfirmation && entry.requestedByDeviceID == workspace.deviceID {
-                Button("Decline", role: .destructive) { Task { await decide(approved: false) } }
-                Button("Confirm and submit") { Task { await decide(approved: true) } }
+                Button(L10n.text("Decline"), role: .destructive) { Task { await decide(approved: false) } }
+                Button(L10n.text("Confirm and submit")) { Task { await decide(approved: true) } }
                     .buttonStyle(.borderedProminent)
             }
         }
@@ -213,11 +213,11 @@ private struct ToolkitGitHubWriteReviewSheet: View {
 private extension ToolkitGitHubWriteStatus {
     var title: String {
         switch self {
-        case .awaitingConfirmation: "Awaiting confirmation"
-        case .submitting: "Submitting"
-        case .submitted: "Submitted to GitHub"
-        case .declined: "Declined"
-        case .interrupted: "Outcome unknown"
+        case .awaitingConfirmation: L10n.text("Awaiting confirmation")
+        case .submitting: L10n.text("Submitting")
+        case .submitted: L10n.text("Submitted to GitHub")
+        case .declined: L10n.text("Declined")
+        case .interrupted: L10n.text("Outcome unknown")
         }
     }
 }

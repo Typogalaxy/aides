@@ -81,8 +81,8 @@ final class ToolkitDesktopNotifications {
                 let content = UNMutableNotificationContent()
                 content.title = "Aides"
                 content.body = switch kind {
-                case .reminder: "A reminder is ready in Aides."
-                case .sourceUpdate: "A monitored source has an update in Aides."
+                case .reminder: L10n.text("A reminder is ready in Aides.")
+                case .sourceUpdate: L10n.text("A monitored source has an update in Aides.")
                 }
                 let request = UNNotificationRequest(identifier: "aides.\(messageID.uuidString)", content: content, trigger: nil)
                 do {
@@ -103,22 +103,22 @@ struct ToolkitNotificationsView: View {
 
     var body: some View {
         Form {
-            Section("Notifications on this Mac") {
-                Toggle("Show macOS notifications", isOn: Binding(
+            Section(L10n.text("Notifications on this Mac")) {
+                Toggle(L10n.text("Show macOS notifications"), isOn: Binding(
                     get: { notifications.isEnabled },
                     set: { enabled in Task { await notifications.change(enabled: enabled) } }
                 ))
                 .disabled(!notifications.isAvailable || notifications.isChanging)
-                Text("Receive notices for new reminders and monitored source updates while Aides is running. The notice only identifies the type of update.")
+                Text(L10n.text("Receive notices for new reminders and monitored source updates while Aides is running. The notice only identifies the type of update."))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
                 if !notifications.isAvailable {
-                    Text("Open the packaged Aides app to configure desktop notifications.")
+                    Text(L10n.text("Open the packaged Aides app to configure desktop notifications."))
                         .desktopUIFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 if let error = notifications.error {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(L10n.error(error), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                 }

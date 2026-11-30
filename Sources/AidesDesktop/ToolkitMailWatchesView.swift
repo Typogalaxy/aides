@@ -13,39 +13,39 @@ struct ToolkitMailWatchesSection: View {
     @ViewState private var removing: ToolkitMailWatchStatus?
 
     var body: some View {
-        Section("Mail watches") {
+        Section(L10n.text("Mail watches")) {
             SettingsActions {
-                Button("Add mail watch…") { showsAdd = true }.disabled(account == nil)
-                Button("Refresh") { Task { await refresh() } }
+                Button(L10n.text("Add mail watch…")) { showsAdd = true }.disabled(account == nil)
+                Button(L10n.text("Refresh")) { Task { await refresh() } }
             }
             if watches.isEmpty {
-                Text("Aides can check an approved account and search for new matches in the background.")
+                Text(L10n.text("Aides can check an approved account and search for new matches in the background."))
                     .foregroundStyle(.secondary)
             }
             ForEach(watches) { watch in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(watch.query).desktopUIFont(.body, weight: .medium)
                     SettingsActions {
-                        Button(watch.paused ? "Resume" : "Pause") { Task { await toggle(watch) } }
-                        Button("Remove", role: .destructive) { removing = watch }
+                        Button(watch.paused ? L10n.text("Resume") : L10n.text("Pause")) { Task { await toggle(watch) } }
+                        Button(L10n.text("Remove"), role: .destructive) { removing = watch }
                     }
-                    let interval = "\(watch.intervalMinutes) min"
-                    Text("\(watch.accountLabel) · \(watch.paused ? "Paused" : interval)")
+                    let interval = L10n.text("\(watch.intervalMinutes) min")
+                    Text("\(watch.accountLabel) · \(watch.paused ? L10n.text("Paused") : interval)")
                         .desktopUIFont(.caption)
                         .foregroundStyle(.secondary)
                     if let checked = watch.lastCheckedAt {
-                        LabeledContent("Latest check", value: checked.formatted(date: .abbreviated, time: .shortened))
+                        LabeledContent(L10n.text("Latest check"), value: checked.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: L10n.locale)))
                             .desktopUIFont(.caption)
-                        Text("\(watch.matchingCount) recent matches").desktopUIFont(.caption).foregroundStyle(.secondary)
+                        Text(L10n.text("\(watch.matchingCount) recent matches")).desktopUIFont(.caption).foregroundStyle(.secondary)
                     }
                     if let error = watch.lastError {
-                        Text(error).foregroundStyle(.orange).textSelection(.enabled)
+                        Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled)
                     }
                 }
                 .padding(.vertical, 3)
             }
             if let refreshError {
-                Label(refreshError, systemImage: "exclamationmark.triangle")
+                Label(L10n.error(refreshError), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
                     .textSelection(.enabled)
             }
@@ -57,11 +57,11 @@ struct ToolkitMailWatchesSection: View {
                 AddToolkitMailWatchSheet(workspace: workspace, account: account, initialQuery: query) { watches = $0 }
             }
         }
-        .confirmationDialog("Remove this watch?", isPresented: Binding(
+        .confirmationDialog(L10n.text("Remove this watch?"), isPresented: Binding(
             get: { removing != nil },
             set: { if !$0 { removing = nil } }
         ), presenting: removing) { watch in
-            Button("Remove", role: .destructive) { Task { await remove(watch) } }
+            Button(L10n.text("Remove"), role: .destructive) { Task { await remove(watch) } }
         } message: { watch in
             Text("\(watch.accountLabel) · \(watch.query)")
         }
@@ -107,21 +107,21 @@ private struct AddToolkitMailWatchSheet: View {
     @ViewState private var error: String?
 
     var body: some View {
-        SettingsFormSheet(title: "Add mail watch", idealWidth: 460) {
+        SettingsFormSheet(title: L10n.text("Add mail watch"), idealWidth: 460) {
             VStack(alignment: .leading, spacing: 14) {
-                SettingsDetail("Account", value: account.address)
-                SettingsField("Search terms") {
+                SettingsDetail(L10n.text("Account"), value: account.address)
+                SettingsField(L10n.text("Search terms")) {
                     TextField("", text: $query)
                 }
-                Stepper("Check every \(intervalMinutes) minutes", value: $intervalMinutes, in: 5...1440, step: 5)
-                Text("The first check establishes the baseline. Later matches create a notice in Aides.")
+                Stepper(L10n.text("Check every \(intervalMinutes) minutes"), value: $intervalMinutes, in: 5...1440, step: 5)
+                Text(L10n.text("The first check establishes the baseline. Later matches create a notice in Aides."))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
             }
-            if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error { Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled) }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Confirm and start watch") { Task { await add() } }
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Confirm and start watch")) { Task { await add() } }
                 .buttonStyle(.borderedProminent)
                 .disabled(query.trimmed.isEmpty)
         }

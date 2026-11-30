@@ -36,8 +36,8 @@ struct ConversationSidebar: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help(isSearching ? "Close search" : "Search conversations")
-                .accessibilityLabel(isSearching ? "Close search" : "Search conversations")
+                .help(isSearching ? L10n.text("Close search") : L10n.text("Search conversations"))
+                .accessibilityLabel(isSearching ? L10n.text("Close search") : L10n.text("Search conversations"))
                 .keyboardShortcut("f", modifiers: [.command, .shift])
             }
             .padding(.leading, 17)
@@ -46,7 +46,7 @@ struct ConversationSidebar: View {
             .padding(.bottom, 9)
 
             Button(action: newConversation) {
-                Label("New chat", systemImage: "square.and.pencil")
+                Label(L10n.text("New chat"), systemImage: "square.and.pencil")
                     .desktopUIFont(.body, weight: .medium)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
@@ -61,7 +61,7 @@ struct ConversationSidebar: View {
             .padding(.bottom, 12)
 
             if isSearching {
-                TextField("Search conversations", text: $query)
+                TextField(L10n.text("Search conversations"), text: $query)
                     .textFieldStyle(.roundedBorder)
                     .focused($isSearchFocused)
                     .onExitCommand(perform: toggleSearch)
@@ -76,7 +76,7 @@ struct ConversationSidebar: View {
                             conversationRow(conversation)
                         }
                         if !visibleProjects.isEmpty {
-                            sidebarSection("Projects") {
+                            sidebarSection(L10n.text("Projects")) {
                                 ForEach(visibleProjects) { project in
                                     projectGroup(project, conversations: projectThreads[project.id] ?? [])
                                 }
@@ -87,7 +87,7 @@ struct ConversationSidebar: View {
                             $0.role != .secretary && !($0.projectID.map(projectIDs.contains) ?? false)
                         }
                         if !looseConversations.isEmpty {
-                            sidebarSection("Conversations") {
+                            sidebarSection(L10n.text("Conversations")) {
                                 ForEach(looseConversations) { conversation in
                                     conversationRow(conversation)
                                 }
@@ -95,7 +95,7 @@ struct ConversationSidebar: View {
                         }
                         let recent = recentConversations(in: active)
                         if !recent.isEmpty {
-                            sidebarSection("Recent") {
+                            sidebarSection(L10n.text("Recent")) {
                                 ForEach(recent) { conversation in
                                     conversationRow(conversation)
                                 }
@@ -107,7 +107,7 @@ struct ConversationSidebar: View {
                                     conversationRow(conversation, icon: "archivebox")
                                 }
                             } label: {
-                                Text("Archived").desktopUIFont(.callout, weight: .medium)
+                                Text(L10n.text("Archived")).desktopUIFont(.callout, weight: .medium)
                             }
                             .padding(.horizontal, 6)
                         }
@@ -115,10 +115,11 @@ struct ConversationSidebar: View {
                         let projectNames = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0.name) })
                         let matches = conversations.reversed().filter {
                             $0.title.localizedStandardContains(searchText) ||
+                                chatTitle($0).localizedStandardContains(searchText) ||
                             $0.projectID.flatMap { projectNames[$0] }?.localizedStandardContains(searchText) == true
                         }
                         if matches.isEmpty {
-                            Text("No matching conversations")
+                            Text(L10n.text("No matching conversations"))
                                 .desktopUIFont(.callout)
                                 .foregroundStyle(.secondary)
                                 .padding(8)
@@ -189,7 +190,7 @@ struct ConversationSidebar: View {
         return Button {
             selection = conversation.id
         } label: {
-            Label(conversation.title, systemImage: icon ?? conversation.icon)
+            Label(chatTitle(conversation), systemImage: icon ?? conversation.icon)
                 .desktopUIFont(.body, weight: selected ? .medium : .regular)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -199,7 +200,14 @@ struct ConversationSidebar: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help(conversation.title)
+        .help(chatTitle(conversation))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+}
+
+func chatTitle(_ conversation: Conversation) -> String {
+    if conversation.role == .secretary, conversation.title == "Secretary" {
+        return L10n.text("Secretary")
+    }
+    return conversation.title
 }

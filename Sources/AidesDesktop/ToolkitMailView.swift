@@ -24,17 +24,17 @@ struct ToolkitMailView: View {
 
     var body: some View {
         Form {
-            Section("Connected mail accounts") {
-                Button("Refresh mail") { Task { await refresh() } }
+            Section(L10n.text("Connected mail accounts")) {
+                Button(L10n.text("Refresh mail")) { Task { await refresh() } }
                     .disabled(busy)
                 if accounts.isEmpty {
-                    Text("Configure a Gmail, Outlook, or Fastmail account on the Aides server.")
+                    Text(L10n.text("Configure a Gmail, Outlook, or Fastmail account on the Aides server."))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(accounts) { account in
                     VStack(alignment: .leading, spacing: 4) {
                         SettingsDetail("\(account.label) · \(account.provider.title)", value: account.address)
-                        Text(account.available ? (account.allowSend ? "Read and send" : "Read only") : "Credential unavailable")
+                        Text(account.available ? (account.allowSend ? L10n.text("Read and send") : L10n.text("Read only")) : L10n.text("Credential unavailable"))
                             .desktopUIFont(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -42,30 +42,30 @@ struct ToolkitMailView: View {
             }
             if let error {
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(L10n.error(error), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                 }
             }
             if accounts.contains(where: \.available) {
-                Section("Search mail") {
-                    Picker("Account", selection: $accountID) {
-                        Text("Choose an account").tag(String?.none)
+                Section(L10n.text("Search mail")) {
+                    Picker(L10n.text("Account"), selection: $accountID) {
+                        Text(L10n.text("Choose an account")).tag(String?.none)
                         ForEach(accounts.filter(\.available)) { account in
                             Text(account.label).tag(Optional(account.id))
                         }
                     }
                     .disabled(busy)
-                    TextField("Search terms", text: $query)
+                    TextField(L10n.text("Search terms"), text: $query)
                         .onSubmit { Task { await search() } }
-                    Button("Search") { Task { await search() } }
+                    Button(L10n.text("Search")) { Task { await search() } }
                         .disabled(busy || account == nil || query.trimmed.isEmpty)
                     if hasSearched && messages.isEmpty {
-                        Text("No messages found.").foregroundStyle(.secondary)
+                        Text(L10n.text("No messages found.")).foregroundStyle(.secondary)
                     }
                     ForEach(messages) { message in
                         VStack(alignment: .leading, spacing: 4) {
-                            Button(message.subject.isEmpty ? "(No subject)" : message.subject) {
+                            Button(message.subject.isEmpty ? L10n.text("(No subject)") : message.subject) {
                                 Task { await read(message) }
                             }
                             .buttonStyle(.link)
@@ -80,15 +80,15 @@ struct ToolkitMailView: View {
                 }
             }
             ToolkitMailWatchesSection(workspace: workspace, account: account, query: query)
-            Section("Drafts and send receipts") {
+            Section(L10n.text("Drafts and send receipts")) {
                 if account?.allowSend == true {
-                    Button("Create draft…") { showsComposer = true }.disabled(busy)
+                    Button(L10n.text("Create draft…")) { showsComposer = true }.disabled(busy)
                 }
-                if drafts.isEmpty { Text("No recorded drafts.").foregroundStyle(.secondary) }
+                if drafts.isEmpty { Text(L10n.text("No recorded drafts.")).foregroundStyle(.secondary) }
                 ForEach(drafts) { draft in
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(draft.subject.isEmpty ? "(No subject)" : draft.subject)
+                            Text(draft.subject.isEmpty ? L10n.text("(No subject)") : draft.subject)
                                 .desktopUIFont(.body, weight: .medium)
                             Text("\(draft.accountLabel) · \(draft.to.joined(separator: ", "))")
                                 .desktopUIFont(.caption)
@@ -98,17 +98,17 @@ struct ToolkitMailView: View {
                                 .foregroundStyle(draft.status == .interrupted ? .orange : .secondary)
                         }
                         Spacer()
-                        Button(draft.status == .awaitingConfirmation ? "Review…" : "Details…") { reviewing = draft }
+                        Button(draft.status == .awaitingConfirmation ? L10n.text("Review…") : L10n.text("Details…")) { reviewing = draft }
                     }
                     .padding(.vertical, 3)
                 }
             }
             if !archives.isEmpty {
-                Section("Archive requests") {
+                Section(L10n.text("Archive requests")) {
                     ForEach(archives) { archive in
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(archive.subject.isEmpty ? "(No subject)" : archive.subject)
+                                Text(archive.subject.isEmpty ? L10n.text("(No subject)") : archive.subject)
                                     .desktopUIFont(.body, weight: .medium)
                                 Text("\(archive.accountLabel) · \(archive.from)")
                                     .desktopUIFont(.caption)
@@ -118,7 +118,7 @@ struct ToolkitMailView: View {
                                     .foregroundStyle(archive.status == .interrupted ? .orange : .secondary)
                             }
                             Spacer()
-                            Button(archive.status == .awaitingConfirmation ? "Review…" : "Details…") {
+                            Button(archive.status == .awaitingConfirmation ? L10n.text("Review…") : L10n.text("Details…")) {
                                 reviewingArchive = archive
                             }
                         }
@@ -217,24 +217,24 @@ private struct ToolkitMailMessageSheet: View {
     @ViewState private var error: String?
 
     var body: some View {
-        SettingsFormSheet(title: "Mail message", idealWidth: 560) {
-            Text(message.subject.isEmpty ? "(No subject)" : message.subject)
+        SettingsFormSheet(title: L10n.text("Mail message"), idealWidth: 560) {
+            Text(message.subject.isEmpty ? L10n.text("(No subject)") : message.subject)
                 .desktopUIFont(.headline)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            SettingsDetail("From", value: message.from)
+            SettingsDetail(L10n.text("From"), value: message.from)
             VStack(alignment: .leading, spacing: 10) {
                 Text(message.body ?? message.preview)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !message.attachments.isEmpty {
                     Divider()
-                    Text("Attachments").desktopUIFont(.headline)
+                    Text(L10n.text("Attachments")).desktopUIFont(.headline)
                     ForEach(Array(message.attachments.enumerated()), id: \.offset) { index, attachment in
                         VStack(alignment: .leading, spacing: 5) {
                             SettingsDetail(attachment.name, value: attachmentDetails(attachment))
                             if let account, let key = attachment.previewKey {
-                                Button("Preview text") { Task { await preview(index: index, key: key, account: account) } }
-                                    .accessibilityLabel("Preview text from \(attachment.name)")
+                                Button(L10n.text("Preview text")) { Task { await preview(index: index, key: key, account: account) } }
+                                    .accessibilityLabel(L10n.text("Preview text from \(attachment.name)"))
                                     .disabled(busy)
                             }
                         }
@@ -244,7 +244,7 @@ private struct ToolkitMailMessageSheet: View {
                         Text(verbatim: attachmentPreview.name)
                             .desktopUIFont(.headline)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Close text preview") { self.attachmentPreview = nil }
+                        Button(L10n.text("Close text preview")) { self.attachmentPreview = nil }
                         Text(verbatim: attachmentPreview.text)
                             .desktopUIFont(.caption, design: .monospaced)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -252,20 +252,20 @@ private struct ToolkitMailMessageSheet: View {
                 }
             }
             .textSelection(.enabled)
-            if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error { Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled) }
         } actions: {
             if let account, account.allowArchive {
-                Button("Prepare archive request") { Task { await prepareArchive(account) } }
+                Button(L10n.text("Prepare archive request")) { Task { await prepareArchive(account) } }
                     .disabled(busy)
             }
-            Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            Button(L10n.text("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
                 .disabled(busy)
         }
     }
 
     private func attachmentDetails(_ attachment: ToolkitMailAttachment) -> String {
         let size = attachment.byteCount.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
-        return [attachment.contentType, size, attachment.isInline ? "Inline" : nil].compactMap { $0 }.joined(separator: " · ")
+        return [attachment.contentType, size, attachment.isInline ? L10n.text("Inline") : nil].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func preview(index: Int, key: String, account: ToolkitMailAccount) async {
@@ -314,19 +314,19 @@ private struct ToolkitMailArchiveReviewSheet: View {
     @ViewState private var error: String?
 
     var body: some View {
-        SettingsFormSheet(title: "Archive mail", idealWidth: 520) {
-            SettingsDetail("Account", value: archive.accountAddress)
-            SettingsDetail("Message sender", value: archive.from)
-            SettingsDetail("Subject", value: archive.subject)
-            SettingsDetail("Status", value: archive.status.title)
+        SettingsFormSheet(title: L10n.text("Archive mail"), idealWidth: 520) {
+            SettingsDetail(L10n.text("Account"), value: archive.accountAddress)
+            SettingsDetail(L10n.text("Message sender"), value: archive.from)
+            SettingsDetail(L10n.text("Subject"), value: archive.subject)
+            SettingsDetail(L10n.text("Status"), value: archive.status.title)
             if let error = error ?? archive.error {
-                Text(error).foregroundStyle(.orange).textSelection(.enabled)
+                Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled)
             }
         } actions: {
-            Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Close")) { dismiss() }.keyboardShortcut(.cancelAction)
             if archive.status == .awaitingConfirmation && archive.requestedByDeviceID == workspace.deviceID {
-                Button("Decline", role: .destructive) { Task { await decide(approved: false) } }
-                Button("Confirm and archive") { Task { await decide(approved: true) } }
+                Button(L10n.text("Decline"), role: .destructive) { Task { await decide(approved: false) } }
+                Button(L10n.text("Confirm and archive")) { Task { await decide(approved: true) } }
                     .buttonStyle(.borderedProminent)
             }
         }
@@ -360,11 +360,11 @@ private struct ToolkitMailArchiveReviewSheet: View {
 private extension ToolkitMailArchiveStatus {
     var title: String {
         switch self {
-        case .awaitingConfirmation: "Awaiting confirmation"
-        case .archiving: "Archiving"
-        case .archived: "Archived"
-        case .declined: "Declined"
-        case .interrupted: "Outcome unknown"
+        case .awaitingConfirmation: L10n.text("Awaiting confirmation")
+        case .archiving: L10n.text("Archiving")
+        case .archived: L10n.text("Archived")
+        case .declined: L10n.text("Declined")
+        case .interrupted: L10n.text("Outcome unknown")
         }
     }
 }
@@ -387,24 +387,24 @@ private struct ToolkitMailComposeSheet: View {
     }
 
     var body: some View {
-        SettingsFormSheet(title: "Create mail draft", idealWidth: 540) {
+        SettingsFormSheet(title: L10n.text("Create mail draft"), idealWidth: 540) {
             VStack(alignment: .leading, spacing: 14) {
-                SettingsDetail("From", value: account.address)
-                SettingsField("To (comma-separated addresses)") {
+                SettingsDetail(L10n.text("From"), value: account.address)
+                SettingsField(L10n.text("To (comma-separated addresses)")) {
                     TextField("", text: $recipients)
                 }
-                SettingsField("Subject") {
+                SettingsField(L10n.text("Subject")) {
                     TextField("", text: $subject)
                 }
-                SettingsField("Message") {
+                SettingsField(L10n.text("Message")) {
                     TextField("", text: $message, axis: .vertical).lineLimit(5...12)
                 }
             }
             .disabled(busy)
-            if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error { Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled) }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
-            Button("Save for review") { Task { await save() } }
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+            Button(L10n.text("Save for review")) { Task { await save() } }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(addresses.isEmpty || subject.trimmed.isEmpty || message.trimmed.isEmpty || busy)
@@ -444,25 +444,25 @@ private struct ToolkitMailReviewSheet: View {
     @ViewState private var error: String?
 
     var body: some View {
-        SettingsFormSheet(title: "Mail draft", idealWidth: 570) {
-            SettingsDetail("From", value: draft.accountAddress)
-            SettingsDetail("To", value: draft.to.joined(separator: ", "))
-            SettingsDetail("Subject", value: draft.subject)
-            SettingsDetail("Status", value: draft.status.title)
+        SettingsFormSheet(title: L10n.text("Mail draft"), idealWidth: 570) {
+            SettingsDetail(L10n.text("From"), value: draft.accountAddress)
+            SettingsDetail(L10n.text("To"), value: draft.to.joined(separator: ", "))
+            SettingsDetail(L10n.text("Subject"), value: draft.subject)
+            SettingsDetail(L10n.text("Status"), value: draft.status.title)
             Text(draft.body)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error { Text(L10n.error(error)).foregroundStyle(.orange).textSelection(.enabled) }
             if draft.status == .interrupted {
-                Text("Check the provider’s Sent folder before creating another copy.")
+                Text(L10n.text("Check the provider’s Sent folder before creating another copy."))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
             }
         } actions: {
-            Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Close")) { dismiss() }.keyboardShortcut(.cancelAction)
             if draft.status == .awaitingConfirmation && draft.requestedByDeviceID == workspace.deviceID {
-                Button("Decline", role: .destructive) { Task { await decide(approved: false) } }
-                Button("Confirm and send") { Task { await decide(approved: true) } }
+                Button(L10n.text("Decline"), role: .destructive) { Task { await decide(approved: false) } }
+                Button(L10n.text("Confirm and send")) { Task { await decide(approved: true) } }
                     .buttonStyle(.borderedProminent)
             }
         }
@@ -496,11 +496,11 @@ private struct ToolkitMailReviewSheet: View {
 private extension ToolkitMailDraftStatus {
     var title: String {
         switch self {
-        case .awaitingConfirmation: "Awaiting confirmation"
-        case .sending: "Sending"
-        case .submitted: "Submitted to provider"
-        case .declined: "Declined"
-        case .interrupted: "Outcome unknown"
+        case .awaitingConfirmation: L10n.text("Awaiting confirmation")
+        case .sending: L10n.text("Sending")
+        case .submitted: L10n.text("Submitted to provider")
+        case .declined: L10n.text("Declined")
+        case .interrupted: L10n.text("Outcome unknown")
         }
     }
 }

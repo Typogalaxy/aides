@@ -13,15 +13,15 @@ struct ToolkitGitHubView: View {
 
     var body: some View {
         Form {
-            Section("GitHub repositories") {
-                Button("Refresh repositories") { Task { await refresh() } }
+            Section(L10n.text("GitHub repositories")) {
+                Button(L10n.text("Refresh repositories")) { Task { await refresh() } }
                 if repositories.isEmpty {
-                    Text("Configure repositories on the Aides server to view issues, pull requests, or workflow runs.")
+                    Text(L10n.text("Configure repositories on the Aides server to view issues, pull requests, or workflow runs."))
                         .foregroundStyle(.secondary)
                 }
                 if !repositories.isEmpty {
-                    Picker("Repository", selection: $repositoryID) {
-                        Text("Choose a repository").tag(String?.none)
+                    Picker(L10n.text("Repository"), selection: $repositoryID) {
+                        Text(L10n.text("Choose a repository")).tag(String?.none)
                         ForEach(repositories) { repository in
                             Text("\(repository.label) · \(repository.owner)/\(repository.name)")
                                 .tag(Optional(repository.id))
@@ -29,14 +29,14 @@ struct ToolkitGitHubView: View {
                     }
                     if let repository = repositories.first(where: { $0.id == repositoryID }) {
                         if repository.available {
-                            Picker("Type", selection: $kind) {
+                            Picker(L10n.text("Type"), selection: $kind) {
                                 ForEach(ToolkitGitHubItemKind.allCases, id: \.self) { kind in
-                                    Text(kind.title).tag(kind)
+                                    Text(L10n.lookup(kind.title)).tag(kind)
                                 }
                             }
-                            Button("Load \(kind.title.lowercased())") { Task { await load(repository) } }
+                            Button(L10n.text("Load \(L10n.lookup(kind.title).lowercased())")) { Task { await load(repository) } }
                         } else {
-                            Text("The repository credential is unavailable.").foregroundStyle(.secondary)
+                            Text(L10n.text("The repository credential is unavailable.")).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -46,19 +46,19 @@ struct ToolkitGitHubView: View {
             )
             if let error {
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(L10n.error(error), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                 }
             }
             if let items {
-                Section("Results") {
-                    if items.isEmpty { Text("No results.").foregroundStyle(.secondary) }
+                Section(L10n.text("Results")) {
+                    if items.isEmpty { Text(L10n.text("No results.")).foregroundStyle(.secondary) }
                     ForEach(items) { item in
                         VStack(alignment: .leading, spacing: 5) {
-                            SettingsDetail(item.title, value: item.state)
+                            SettingsDetail(item.title, value: L10n.lookup(item.state))
                             if let date = item.updatedAt {
-                                Text(date.formatted(date: .abbreviated, time: .shortened))
+                                Text(date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: L10n.locale)))
                                     .desktopUIFont(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -66,7 +66,7 @@ struct ToolkitGitHubView: View {
                                 Text(summary).lineLimit(3).foregroundStyle(.secondary)
                             }
                             if let url = githubURL(for: item) {
-                                Link("Open on GitHub", destination: url)
+                                Link(L10n.text("Open on GitHub"), destination: url)
                             }
                         }
                         .padding(.vertical, 4)

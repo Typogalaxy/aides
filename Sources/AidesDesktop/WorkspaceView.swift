@@ -9,7 +9,7 @@ enum WorkspacePage: String, CaseIterable, Identifiable {
     case conversations, projects, workers, activity, settings
 
     var id: Self { self }
-    var title: String { rawValue.capitalized }
+    var title: String { L10n.lookup(rawValue.capitalized) }
     var icon: String {
         switch self {
         case .conversations: "bubble.left.and.bubble.right"
@@ -44,7 +44,7 @@ struct WorkspaceView: View {
                 ConnectionView(workspace: workspace)
                     .overlay(alignment: .bottomTrailing) {
                         if updates.hasUpdate {
-                            Button("Update available", action: updates.openUpdate)
+                            Button(L10n.text("Update available"), action: updates.openUpdate)
                                 .buttonStyle(.borderedProminent)
                                 .padding()
                         }
@@ -56,18 +56,18 @@ struct WorkspaceView: View {
             get: { workspace.error != nil },
             set: { if !$0 { workspace.error = nil } }
         )) {
-            Button("OK") { workspace.error = nil }
+            Button(L10n.text("OK")) { workspace.error = nil }
         } message: {
-            Text(workspace.error ?? "")
+            Text(L10n.error(workspace.error ?? ""))
         }
-        .alert("Software Update", isPresented: Binding(
+        .alert(L10n.text("Software Update"), isPresented: Binding(
             get: { updates.manualMessage != nil },
             set: { if !$0 { updates.dismissManualMessage() } }
         )) {
             if updates.hasUpdate {
-                Button("Open Release") { updates.openUpdate() }
+                Button(L10n.text("Open Release")) { updates.openUpdate() }
             }
-            Button("OK", role: .cancel) { updates.dismissManualMessage() }
+            Button(L10n.text("OK"), role: .cancel) { updates.dismissManualMessage() }
         } message: {
             Text(updates.manualMessage ?? "")
         }
@@ -102,7 +102,7 @@ struct WorkspaceView: View {
                     if let message = workspace.connectionError {
                         HStack(spacing: 8) {
                             Image(systemName: "wifi.slash")
-                            Text(message).fixedSize(horizontal: false, vertical: true)
+                            Text(L10n.error(message)).fixedSize(horizontal: false, vertical: true)
                         }
                         .desktopUIFont(.callout)
                         .frame(maxWidth: .infinity)
@@ -165,7 +165,7 @@ struct WorkspaceView: View {
     private var navigationRail: some View {
         VStack(spacing: 8) {
             railButton(
-                showsConversationSidebar ? "Hide conversation sidebar" : "Show conversation sidebar",
+                showsConversationSidebar ? L10n.text("Hide conversation sidebar") : L10n.text("Show conversation sidebar"),
                 icon: "sidebar.left"
             ) {
                 showsConversationSidebar.toggle()
@@ -180,29 +180,29 @@ struct WorkspaceView: View {
             Spacer(minLength: 8)
 
             if workspace.fileRelay.pendingMove != nil {
-                railButton("Review file change", icon: "doc.badge.ellipsis") {
+                railButton(L10n.text("Review file change"), icon: "doc.badge.ellipsis") {
                     page = .settings
                     toolkitPane = .files
                     settingsPane = .toolkit
                 }
             }
             if workspace.computerRelay.hasLocalReview {
-                railButton("Review desktop task", icon: "exclamationmark.triangle", highlighted: true,
+                railButton(L10n.text("Review desktop task"), icon: "exclamationmark.triangle", highlighted: true,
                            action: showComputerUse)
             }
             if let run = workspace.computerRelay.activeLocalRun {
-                railButton("Pause desktop task", icon: "pause.circle") {
+                railButton(L10n.text("Pause desktop task"), icon: "pause.circle") {
                     Task { await workspace.computerRelay.control(run, .pause) }
                 }
             }
             if updates.hasUpdate {
-                railButton("Update available", icon: "arrow.down.circle", highlighted: true, action: updates.openUpdate)
+                railButton(L10n.text("Update available"), icon: "arrow.down.circle", highlighted: true, action: updates.openUpdate)
             }
 
             destinationButton(.settings)
 
             let isConnected = workspace.connectionError == nil
-            let status = isConnected ? "Server connected" : "Reconnecting"
+            let status = isConnected ? L10n.text("Server connected") : L10n.text("Reconnecting")
             Circle()
                 .fill(isConnected ? Color.green : Color.orange)
                 .frame(width: 7, height: 7)
@@ -220,7 +220,7 @@ struct WorkspaceView: View {
         let approvalCount = destination == .workers
             ? workspace.state.workerRuns.count { $0.status == .waitingApproval }
             : 0
-        let title = approvalCount > 0 ? "\(destination.title), \(approvalCount) awaiting approval" : destination.title
+        let title = approvalCount > 0 ? L10n.text("\(destination.title), \(approvalCount) awaiting approval") : destination.title
         return railButton(title, icon: destination.icon, highlighted: page == destination) {
             page = destination
         }
@@ -297,9 +297,9 @@ struct WorkspaceView: View {
             .id(current.id)
         } else {
             ContentUnavailableView {
-                Label("No conversation selected", systemImage: "bubble.left")
+                Label(L10n.text("No conversation selected"), systemImage: "bubble.left")
             } actions: {
-                Button("New conversation") { showsNewConversation = true }
+                Button(L10n.text("New conversation")) { showsNewConversation = true }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -323,44 +323,45 @@ struct ConnectionView: View {
                         .font(.system(size: 36, weight: .medium))
                         .foregroundStyle(Color.aidesAccent)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Connect to Aides").desktopUIFont(.largeTitle, weight: .semibold)
-                        Text("Pair this Mac with the server that holds your conversations and projects.")
+                        Text(L10n.text("Connect to Aides")).desktopUIFont(.largeTitle, weight: .semibold)
+                        Text(L10n.text("Pair this Mac with the server that holds your conversations and projects."))
                             .foregroundStyle(.secondary)
+                        LanguagePicker().fixedSize()
                     }
                     if LocalService.isBundled {
                         Button {
                             Task { await workspace.startLocalService() }
                         } label: {
-                            Label("Start local server and pair", systemImage: "desktopcomputer")
+                            Label(L10n.text("Start local server and pair"), systemImage: "desktopcomputer")
                         }
                         .buttonStyle(.borderedProminent)
                     }
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
                         GridRow {
-                            Text("Server address")
+                            Text(L10n.text("Server address"))
                             TextField("https://server.example.net", text: $workspace.address)
-                                .accessibilityLabel("Server address")
+                                .accessibilityLabel(L10n.text("Server address"))
                         }
                         GridRow {
-                            Text("Device name")
+                            Text(L10n.text("Device name"))
                             TextField("MacBook", text: $workspace.deviceName)
-                                .accessibilityLabel("Device name")
+                                .accessibilityLabel(L10n.text("Device name"))
                         }
                         GridRow {
-                            Text("Pairing code")
-                            SecureField("Pairing code", text: $workspace.inviteCode)
-                                .accessibilityLabel("Pairing code")
+                            Text(L10n.text("Pairing code"))
+                            SecureField(L10n.text("Pairing code"), text: $workspace.inviteCode)
+                                .accessibilityLabel(L10n.text("Pairing code"))
                         }
                     }
                     .textFieldStyle(.roundedBorder)
                     HStack(spacing: 12) {
-                        Button("Pair device") { Task { await workspace.pair() } }
+                        Button(L10n.text("Pair device")) { Task { await workspace.pair() } }
                             .keyboardShortcut(.defaultAction)
                             .disabled(workspace.inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        Button("Reconnect") { Task { await workspace.reconnect() } }
+                        Button(L10n.text("Reconnect")) { Task { await workspace.reconnect() } }
                         if workspace.isWorking { ProgressView().controlSize(.small) }
                     }
-                    Text("Create a code in Settings on an already paired Mac, or run AidesServer invite on your server.")
+                    Text(L10n.text("Create a code in Settings on an already paired Mac, or run AidesServer invite on your server."))
                         .desktopUIFont(.callout)
                         .foregroundStyle(.secondary)
                 }

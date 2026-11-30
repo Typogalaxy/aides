@@ -14,19 +14,19 @@ struct ProjectsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             WorkRow {
-                PageHeading("Projects", description: "Long-running work and its conversations.")
+                PageHeading(L10n.text("Projects"), description: L10n.text("Long-running work and its conversations."))
             } actions: {
                 Button {
                     showsProject = true
                 } label: {
-                    Label("New project", systemImage: "plus")
+                    Label(L10n.text("New project"), systemImage: "plus")
                 }
                 .buttonStyle(.borderedProminent)
             }
             .padding(20)
             Divider()
             if workspace.state.projects.isEmpty {
-                ContentUnavailableView("No projects", systemImage: "folder", description: Text("Create a project to keep related work together."))
+                ContentUnavailableView(L10n.text("No projects"), systemImage: "folder", description: Text(L10n.text("Create a project to keep related work together.")))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 GeometryReader { geometry in
@@ -58,7 +58,7 @@ struct ProjectsView: View {
                                     }
                                 }
                             } label: {
-                                Label("Choose project", systemImage: "folder")
+                                Label(L10n.text("Choose project"), systemImage: "folder")
                             }
                             .fixedSize()
                             .padding(.horizontal, 16)
@@ -91,7 +91,7 @@ struct ProjectsView: View {
         if let project = workspace.state.projects.first(where: { $0.id == selection }) {
             details(project)
         } else {
-            ContentUnavailableView("Select a project", systemImage: "folder")
+            ContentUnavailableView(L10n.text("Select a project"), systemImage: "folder")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -99,29 +99,29 @@ struct ProjectsView: View {
     private func details(_ project: Project) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 21) {
-                PageHeading(project.name, description: "Created \(project.createdAt.formatted(date: .abbreviated, time: .omitted))")
+                PageHeading(project.name, description: L10n.text("Created \(project.createdAt.formatted(.dateTime.year().month(.abbreviated).day().locale(L10n.locale)))"))
                 if let directory = project.directory {
-                    WorkField(label: "Server directory", value: directory, monospaced: true)
+                    WorkField(label: L10n.text("Server directory"), value: directory, monospaced: true)
                     WorkRow {
-                        Toggle("Watch directory", isOn: Binding(
+                        Toggle(L10n.text("Watch directory"), isOn: Binding(
                             get: { project.watching == true },
                             set: { enabled in Task { await workspace.setProjectWatching(project.id, enabled: enabled) } }
                         ))
                         .disabled(workspace.isWorking)
                     } actions: {
-                        Button("Propose code changes…") { proposalProject = project }
+                        Button(L10n.text("Propose code changes…")) { proposalProject = project }
                             .disabled(workspace.state.models.isEmpty)
                     }
                 }
                 Divider()
                 WorkRow {
-                    Text("Project conversations").desktopUIFont(.headline)
+                    Text(L10n.text("Project conversations")).desktopUIFont(.headline)
                 } actions: {
-                    Button("New conversation") { conversationProject = project }
+                    Button(L10n.text("New conversation")) { conversationProject = project }
                 }
                 let threads = workspace.state.threads.filter { $0.projectID == project.id }
                 if threads.isEmpty {
-                    Text("No conversations yet.").foregroundStyle(.secondary)
+                    Text(L10n.text("No conversations yet.")).foregroundStyle(.secondary)
                 }
                 ForEach(threads) { conversation in
                     Button {
@@ -129,16 +129,16 @@ struct ProjectsView: View {
                     } label: {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Label(conversation.title, systemImage: conversation.icon)
+                                Label(chatTitle(conversation), systemImage: conversation.icon)
                                     .lineLimit(3)
                                 if conversation.archivedAt != nil {
-                                    Text("Archived").desktopUIFont(.caption).foregroundStyle(.secondary)
+                                    Text(L10n.text("Archived")).desktopUIFont(.caption).foregroundStyle(.secondary)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             Image(systemName: "chevron.right").foregroundStyle(.secondary)
                         }
-                        .help(conversation.title)
+                        .help(chatTitle(conversation))
                         .padding(11)
                         .background(.quaternary.opacity(0.27), in: .rect(cornerRadius: 8))
                         .contentShape(Rectangle())
@@ -161,15 +161,15 @@ private struct NewProjectSheet: View {
     @ViewState private var directory = ""
 
     var body: some View {
-        WorkFormSheet("New project") {
-            TextField("Name", text: $name)
-            TextField("Server directory (optional)", text: $directory)
-            Text("Use an existing absolute path on the server Mac.")
+        WorkFormSheet(L10n.text("New project")) {
+            TextField(L10n.text("Name"), text: $name)
+            TextField(L10n.text("Server directory (optional)"), text: $directory)
+            Text(L10n.text("Use an existing absolute path on the server Mac."))
                 .desktopUIFont(.caption)
                 .foregroundStyle(.secondary)
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Create") {
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Create")) {
                 Task {
                     if let id = await workspace.createProject(name.trimmed, directory: directory.trimmed.isEmpty ? nil : directory.trimmed) {
                         dismiss()

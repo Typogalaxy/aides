@@ -18,18 +18,18 @@ struct ComputerUseView: View {
 
     var body: some View {
         Form {
-            Section("Computer Use") {
+            Section(L10n.text("Computer Use")) {
                 ComputerActionRow {
-                    Button("Start task…") { showsNewRun = true }
+                    Button(L10n.text("Start task…")) { showsNewRun = true }
                         .buttonStyle(.borderedProminent)
                         .disabled(relay.isUnavailable || relay.isSending)
-                    Button("Direct controls…") { showsDirectControls = true }
+                    Button(L10n.text("Direct controls…")) { showsDirectControls = true }
                 }
-                Text("An Aides task can inspect and operate approved applications on a paired Mac. The target Mac must remain connected and approve access.")
+                Text(L10n.text("An Aides task can inspect and operate approved applications on a paired Mac. The target Mac must remain connected and approve access."))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
                 if relay.isUnavailable {
-                    Text("This server build does not support Computer Use.").foregroundStyle(.secondary)
+                    Text(L10n.text("This server build does not support Computer Use.")).foregroundStyle(.secondary)
                 }
                 if let error = relay.error {
                     Label(error, systemImage: "exclamationmark.triangle")
@@ -37,23 +37,23 @@ struct ComputerUseView: View {
                         .textSelection(.enabled)
                 }
             }
-            Section("Capture the current app") {
-                Toggle("Enable capture shortcut", isOn: Binding(
+            Section(L10n.text("Capture the current app")) {
+                Toggle(L10n.text("Enable capture shortcut"), isOn: Binding(
                     get: { workspace.appshots.isEnabled },
                     set: { workspace.appshots.changeEnabled($0) }
                 ))
                 if workspace.appshots.isEnabled {
-                    Toggle("Include a window screenshot", isOn: Binding(
+                    Toggle(L10n.text("Include a window screenshot"), isOn: Binding(
                         get: { workspace.appshots.includeImages },
                         set: { workspace.appshots.includeImages = $0 }
                     ))
-                    Text("Press \(ComputerAppshotCapture.shortcut) in the target app. Review the attached window in Aides before you send it.")
+                    Text(L10n.text("Press \(ComputerAppshotCapture.shortcut) in the target app. Review the attached window in Aides before you send it."))
                         .desktopUIFont(.caption)
                         .foregroundStyle(.secondary)
                     ComputerActionRow {
-                        Button("Enable Accessibility…") { promptAccessibility() }
+                        Button(L10n.text("Enable Accessibility…")) { promptAccessibility() }
                         if workspace.appshots.includeImages {
-                            Button("Enable Screen Recording…") { _ = CGRequestScreenCaptureAccess() }
+                            Button(L10n.text("Enable Screen Recording…")) { _ = CGRequestScreenCaptureAccess() }
                         }
                     }
                     .desktopUIFont(.caption)
@@ -63,7 +63,7 @@ struct ComputerUseView: View {
                 }
             }
             if !relay.rememberedApprovals.isEmpty {
-                Section("Remembered on this Mac") {
+                Section(L10n.text("Remembered on this Mac")) {
                     ForEach(relay.rememberedApprovals) { approval in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(workspace.toolkitDeviceName(approval.requesterID))
@@ -72,15 +72,15 @@ struct ComputerUseView: View {
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                             Text(approvalSummary(approval)).desktopUIFont(.caption).foregroundStyle(.secondary)
-                            Button("Forget", role: .destructive) { relay.forgetApproval(approval.id) }
+                            Button(L10n.text("Forget"), role: .destructive) { relay.forgetApproval(approval.id) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-            Section("Tasks") {
+            Section(L10n.text("Tasks")) {
                 if relay.runs.isEmpty {
-                    Text("No Computer Use tasks yet.").foregroundStyle(.secondary)
+                    Text(L10n.text("No Computer Use tasks yet.")).foregroundStyle(.secondary)
                 }
                 ForEach(relay.runs, id: \.id) { run in
                     taskRow(run)
@@ -92,7 +92,7 @@ struct ComputerUseView: View {
         .sheet(isPresented: $showsDirectControls) {
             VStack(alignment: .trailing, spacing: 0) {
                 ToolkitComputerView()
-                Button("Done") { showsDirectControls = false }
+                Button(L10n.text("Done")) { showsDirectControls = false }
                     .keyboardShortcut(.cancelAction)
                     .padding()
             }
@@ -110,15 +110,15 @@ struct ComputerUseView: View {
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
             if let message = run.message {
-                Text(message).desktopUIFont(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(L10n.error(message)).desktopUIFont(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
             if let result = run.result {
-                DisclosureGroup("Result") { Text(result).textSelection(.enabled) }
+                DisclosureGroup(L10n.text("Result")) { Text(result).textSelection(.enabled) }
             }
             if !run.steps.isEmpty {
-                DisclosureGroup("Activity (\(run.steps.count))") {
+                DisclosureGroup(L10n.text("Activity (\(run.steps.count))")) {
                     ForEach(run.steps, id: \.number) { step in
-                        ComputerDetailRow(step.kind.displayName, value: step.appID ?? "Desktop")
+                        ComputerDetailRow(step.kind.displayName, value: step.appID ?? L10n.text("Desktop"))
                             .desktopUIFont(.caption)
                     }
                 }
@@ -132,7 +132,7 @@ struct ComputerUseView: View {
     private func controls(_ run: ComputerRun) -> some View {
         ComputerActionRow {
             if run.deviceID == workspace.deviceID && run.status == .awaitingPermission {
-                Button("Review app access…") {
+                Button(L10n.text("Review app access…")) {
                     allowRoutineActions = false
                     allowBackground = false
                     rememberPermission = false
@@ -142,89 +142,91 @@ struct ComputerUseView: View {
                 .disabled(relay.isSending)
             }
             if run.deviceID == workspace.deviceID && run.status == .awaitingApproval, let action = run.pendingAction {
-                Button("Review action…") { review = .action(run, action) }
+                Button(L10n.text("Review action…")) { review = .action(run, action) }
                     .buttonStyle(.borderedProminent)
                 .disabled(relay.isSending)
             }
             if run.status == .queued || run.status == .running || run.status == .awaitingApproval {
-                Button(run.deviceID == workspace.deviceID ? "Take over" : "Pause") {
+                Button(run.deviceID == workspace.deviceID ? L10n.text("Take over") : L10n.text("Pause")) {
                     Task { await relay.control(run, .pause) }
                 }
             }
             if run.status == .paused || run.status == .interrupted {
-                Button("Request resume") { Task { await relay.control(run, .resume) } }
+                Button(L10n.text("Request resume")) { Task { await relay.control(run, .resume) } }
             }
             if run.status.canStop {
-                Button("Stop", role: .destructive) { Task { await relay.control(run, .stop) } }
+                Button(L10n.text("Stop"), role: .destructive) { Task { await relay.control(run, .stop) } }
             }
         }
     }
 
     private func reviewSheet(_ review: ComputerReview) -> some View {
         ComputerReviewSheet(title: review.title) {
-            ComputerDetailRow("Requested from", value: workspace.toolkitDeviceName(review.run.requestedByDeviceID))
+            ComputerDetailRow(L10n.text("Requested from"), value: workspace.toolkitDeviceName(review.run.requestedByDeviceID))
             Text(review.run.instruction).textSelection(.enabled)
             switch review {
             case .permission(let run):
                 Text(run.appIDs.joined(separator: "\n")).monospaced().textSelection(.enabled)
                 Text(run.includeImages
-                     ? "The selected app's window and accessible text can be sent to the Mac running your local model."
-                     : "Accessible window information can be sent to the Mac running your local model.")
+                     ? L10n.text("The selected app's window and accessible text can be sent to the Mac running your local model.")
+                     : L10n.text("Accessible window information can be sent to the Mac running your local model."))
                     .foregroundStyle(.secondary)
-                Toggle("Allow routine text entry and navigation in TextEdit for this task", isOn: $allowRoutineActions)
+                Toggle(L10n.text("Allow routine text entry and navigation in TextEdit for this task"), isOn: $allowRoutineActions)
                     .onChange(of: allowRoutineActions) { _, newValue in
                         if newValue { rememberPermission = false }
                     }
                 let readyForBackground = Set(run.appIDs).isSubset(of: Set(ComputerExecutor.runningApps().map(\.id)))
-                Toggle("Allow supported controls to run in the background", isOn: $allowBackground)
+                Toggle(L10n.text("Allow supported controls to run in the background"), isOn: $allowBackground)
                     .disabled(run.includeImages || !readyForBackground)
                 if run.includeImages {
-                    Text("Background mode is available for tasks that use accessibility information only.")
+                    Text(L10n.text("Background mode is available for tasks that use accessibility information only."))
                         .desktopUIFont(.caption).foregroundStyle(.secondary)
                 } else if !readyForBackground {
-                    Text("Open the selected apps before enabling background use.")
+                    Text(L10n.text("Open the selected apps before enabling background use."))
                         .desktopUIFont(.caption).foregroundStyle(.secondary)
                 }
                 if allowBackground {
-                    Text("Background mode uses accessibility controls and keeps the pointer and keyboard available.")
+                    Text(L10n.text("Background mode uses accessibility controls and keeps the pointer and keyboard available."))
                         .desktopUIFont(.caption).foregroundStyle(.secondary)
                 }
-                Toggle("Remember app access for this Mac and requester", isOn: $rememberPermission)
+                Toggle(L10n.text("Remember app access for this Mac and requester"), isOn: $rememberPermission)
                     .disabled(allowRoutineActions)
                 if rememberPermission {
-                    Text("Future tasks with this same requester, app list and capture setting may start while this Mac is unlocked. Desktop actions still require review.")
+                    Text(L10n.text("Future tasks with this same requester, app list and capture setting may start while this Mac is unlocked. Desktop actions still require review."))
                         .desktopUIFont(.caption).foregroundStyle(.secondary)
                 }
                 ComputerActionRow {
-                    Button("Enable Accessibility…") { promptAccessibility() }
+                    Button(L10n.text("Enable Accessibility…")) { promptAccessibility() }
                     if run.includeImages {
-                        Button("Enable Screen Recording…") { _ = CGRequestScreenCaptureAccess() }
+                        Button(L10n.text("Enable Screen Recording…")) { _ = CGRequestScreenCaptureAccess() }
                     }
                 }
                 .desktopUIFont(.caption)
             case .action(let run, let action):
-                ComputerDetailRow("Action", value: action.kind.displayName)
-                if let app = action.appID { ComputerDetailRow("App", value: app) }
+                ComputerDetailRow(L10n.text("Action"), value: action.kind.displayName)
+                if let app = action.appID { ComputerDetailRow(L10n.text("App"), value: app) }
                 if let window = run.pendingReview?.windowTitle, !window.isEmpty {
-                    ComputerDetailRow("Window", value: window)
+                    ComputerDetailRow(L10n.text("Window"), value: window)
                 }
-                if let key = action.key { ComputerDetailRow("Key", value: key) }
-                if let button = action.button { ComputerDetailRow("Pointer button", value: button.rawValue.capitalized) }
-                if let count = action.clickCount { ComputerDetailRow("Clicks", value: String(count)) }
+                if let key = action.key { ComputerDetailRow(L10n.text("Key"), value: key) }
+                if let button = action.button { ComputerDetailRow(L10n.text("Pointer button"), value: L10n.lookup(button.rawValue.capitalized)) }
+                if let count = action.clickCount { ComputerDetailRow(L10n.text("Clicks"), value: String(count)) }
                 if let label = run.pendingReview?.label, !label.isEmpty {
-                    ComputerDetailRow("Control", value: label)
+                    ComputerDetailRow(L10n.text("Control"), value: label)
                 } else if let role = run.pendingReview?.role {
-                    ComputerDetailRow("Control", value: role)
+                    ComputerDetailRow(L10n.text("Control"), value: role)
                 }
-                if let element = action.elementID { ComputerDetailRow("Element reference", value: element) }
+                if let element = action.elementID { ComputerDetailRow(L10n.text("Element reference"), value: element) }
                 if let x = action.x, let y = action.y {
-                    ComputerDetailRow(action.kind == .drag ? "Start position" : "Window position", value: position(x, y))
+                    ComputerDetailRow(action.kind == .drag ? L10n.text("Start position") : L10n.text("Window position"), value: position(x, y))
                 }
                 if let x = action.endX, let y = action.endY {
-                    ComputerDetailRow("End position", value: position(x, y))
+                    ComputerDetailRow(L10n.text("End position"), value: position(x, y))
                 }
                 if let dx = action.deltaX, let dy = action.deltaY {
-                    ComputerDetailRow("Scroll direction and steps", value: "Horizontal \(dx), vertical \(dy)")
+                    ComputerDetailRow(
+                        L10n.text("Scroll direction and steps"), value: L10n.text("Horizontal \(dx), vertical \(dy)")
+                    )
                 }
                 if let preview = relay.localPreview, preview.runID == run.id, preview.appID == action.appID,
                    let image = NSImage(data: preview.image) {
@@ -232,7 +234,7 @@ struct ComputerUseView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: 160, alignment: .leading)
-                        .accessibilityLabel("Last observed window")
+                        .accessibilityLabel(L10n.text("Last observed window"))
                 }
                 if let text = action.text {
                     Text(text)
@@ -242,9 +244,9 @@ struct ComputerUseView: View {
             }
         } actions: {
             ComputerActionRow(alignment: .trailing) {
-                Button("Close") { self.review = nil }.keyboardShortcut(.cancelAction)
-                Button("Decline", role: .destructive) { decide(review, approved: false) }
-                Button("Allow") { decide(review, approved: true) }
+                Button(L10n.text("Close")) { self.review = nil }.keyboardShortcut(.cancelAction)
+                Button(L10n.text("Decline"), role: .destructive) { decide(review, approved: false) }
+                Button(L10n.text("Allow")) { decide(review, approved: true) }
                     .buttonStyle(.borderedProminent)
             }
             .disabled(relay.isSending)
@@ -252,12 +254,14 @@ struct ComputerUseView: View {
     }
 
     private func approvalSummary(_ approval: ComputerRememberedApproval) -> String {
-        if approval.allowBackground { return "Background accessibility access" }
-        return approval.includeImages ? "Window text and screenshots" : "Window text"
+        if approval.allowBackground { return L10n.text("Background accessibility access") }
+        return approval.includeImages ? L10n.text("Window text and screenshots") : L10n.text("Window text")
     }
 
     private func position(_ x: Double, _ y: Double) -> String {
-        "\(x.formatted(.percent.precision(.fractionLength(0)))) × \(y.formatted(.percent.precision(.fractionLength(0))))"
+        let percent = FloatingPointFormatStyle<Double>.Percent()
+            .precision(.fractionLength(0)).locale(L10n.locale)
+        return "\(x.formatted(percent)) × \(y.formatted(percent))"
     }
 
     private func decide(_ item: ComputerReview, approved: Bool) {
@@ -297,8 +301,8 @@ private enum ComputerReview: Identifiable {
 
     var title: String {
         switch self {
-        case .permission: "Allow app access for this task?"
-        case .action: "Allow this desktop action?"
+        case .permission: L10n.text("Allow app access for this task?")
+        case .action: L10n.text("Allow this desktop action?")
         }
     }
 }
@@ -349,21 +353,21 @@ struct NewComputerUseSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageHeading("Start a Computer Use task")
+            PageHeading(L10n.text("Start a Computer Use task"))
             Form {
-                Picker("Run on", selection: $deviceID) {
-                    Text("Choose a paired Mac").tag(UUID?.none)
+                Picker(L10n.text("Run on"), selection: $deviceID) {
+                    Text(L10n.text("Choose a paired Mac")).tag(UUID?.none)
                     ForEach(workspace.state.devices) { device in
                         Text(workspace.toolkitDeviceName(device.id)).tag(Optional(device.id))
                     }
                 }
                 if isLocal {
                     ComputerActionRow {
-                        Button("Refresh running apps", action: refreshApps)
-                        Button("Choose installed app…", action: chooseInstalledApp)
+                        Button(L10n.text("Refresh running apps"), action: refreshApps)
+                        Button(L10n.text("Choose installed app…"), action: chooseInstalledApp)
                     }
                     if localChoices.isEmpty {
-                        Text("Open or choose an application.").foregroundStyle(.secondary)
+                        Text(L10n.text("Open or choose an application.")).foregroundStyle(.secondary)
                     }
                     ForEach(localChoices, id: \.id) { app in
                         Toggle(app.name, isOn: Binding(
@@ -374,32 +378,32 @@ struct NewComputerUseSheet: View {
                         ))
                     }
                     if includedApps.count > 1 {
-                        Picker("First app to inspect", selection: $primaryAppID) {
-                            Text("First selected app").tag(String?.none)
+                        Picker(L10n.text("First app to inspect"), selection: $primaryAppID) {
+                            Text(L10n.text("First selected app")).tag(String?.none)
                             ForEach(localChoices.filter { includedApps.contains($0.id) }) { app in
                                 Text(app.name).tag(Optional(app.id))
                             }
                         }
                     }
                 } else if deviceID != nil {
-                    TextField("App bundle IDs", text: $remoteApps, prompt: Text("com.apple.TextEdit"))
-                    Text("Enter up to five installed app bundle IDs, separated by commas in the order you want them inspected. Review and allow them on the target Mac.")
+                    TextField(L10n.text("App bundle IDs"), text: $remoteApps, prompt: Text("com.apple.TextEdit"))
+                    Text(L10n.text("Enter up to five installed app bundle IDs, separated by commas in the order you want them inspected. Review and allow them on the target Mac."))
                         .desktopUIFont(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Picker("Local model", selection: $modelID) {
-                    Text("Default").tag(UUID?.none)
+                Picker(L10n.text("Local model"), selection: $modelID) {
+                    Text(L10n.text("Default")).tag(UUID?.none)
                     ForEach(localModels) { model in Text(model.name).tag(Optional(model.id)) }
                 }
-                TextField("Task", text: $instruction, prompt: Text("Describe the result you want"), axis: .vertical)
+                TextField(L10n.text("Task"), text: $instruction, prompt: Text(L10n.text("Describe the result you want")), axis: .vertical)
                     .lineLimit(3...6)
-                Toggle("Share window snapshots with the local model", isOn: $includeImages)
+                Toggle(L10n.text("Share window snapshots with the local model"), isOn: $includeImages)
                 if includeImages {
-                    Text("Choose an Ollama model that accepts images.")
+                    Text(L10n.text("Choose an Ollama model that accepts images."))
                         .desktopUIFont(.caption).foregroundStyle(.secondary)
                 }
                 if localModels.isEmpty {
-                    Text("Configure a local Ollama model in Settings to run desktop tasks.")
+                    Text(L10n.text("Configure a local Ollama model in Settings to run desktop tasks."))
                         .desktopUIFont(.caption).foregroundStyle(.secondary)
                 }
                 if let error = workspace.computerRelay.error {
@@ -408,8 +412,8 @@ struct NewComputerUseSheet: View {
             }
             .formStyle(.grouped)
             ComputerActionRow(alignment: .trailing) {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Request app access") { submit() }
+                Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.text("Request app access")) { submit() }
                     .buttonStyle(.borderedProminent)
                     .disabled(!canStart || workspace.computerRelay.isSending)
             }
@@ -433,7 +437,8 @@ struct NewComputerUseSheet: View {
 
     private func chooseInstalledApp() {
         let panel = NSOpenPanel()
-        panel.title = "Choose an installed application"
+        panel.title = L10n.text("Choose an installed application")
+        panel.prompt = L10n.text("Choose")
         panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
         panel.allowedContentTypes = [.applicationBundle]
         panel.canChooseFiles = true
@@ -560,15 +565,15 @@ private struct Submission {
 extension ComputerRunStatus {
     var displayName: String {
         switch self {
-        case .awaitingPermission: "Awaiting app access"
-        case .queued: "Queued"
-        case .running: "Running"
-        case .awaitingApproval: "Awaiting action approval"
-        case .paused: "Paused"
-        case .completed: "Completed"
-        case .stopped: "Stopped"
-        case .interrupted: "Interrupted"
-        case .failed: "Failed"
+        case .awaitingPermission: L10n.text("Awaiting app access")
+        case .queued: L10n.text("Queued")
+        case .running: L10n.text("Running")
+        case .awaitingApproval: L10n.text("Awaiting action approval")
+        case .paused: L10n.text("Paused")
+        case .completed: L10n.text("Completed")
+        case .stopped: L10n.text("Stopped")
+        case .interrupted: L10n.text("Interrupted")
+        case .failed: L10n.text("Failed")
         }
     }
 
@@ -583,16 +588,16 @@ extension ComputerRunStatus {
 private extension ComputerActionKind {
     var displayName: String {
         switch self {
-        case .observe: "Inspect window"
-        case .activate: "Activate app"
-        case .click: "Click"
-        case .typeText: "Enter text"
-        case .key: "Press key"
-        case .scroll: "Scroll"
-        case .drag: "Drag"
-        case .movePointer: "Move pointer"
-        case .finish: "Finish"
-        case .handoff: "Hand over control"
+        case .observe: L10n.text("Inspect window")
+        case .activate: L10n.text("Activate app")
+        case .click: L10n.text("Click")
+        case .typeText: L10n.text("Enter text")
+        case .key: L10n.text("Press key")
+        case .scroll: L10n.text("Scroll")
+        case .drag: L10n.text("Drag")
+        case .movePointer: L10n.text("Move pointer")
+        case .finish: L10n.text("Finish")
+        case .handoff: L10n.text("Hand over control")
         }
     }
 }

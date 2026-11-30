@@ -22,7 +22,7 @@ struct WorkersView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             WorkRow {
-                PageHeading("Workers", description: "Track delegated background work.")
+                PageHeading(L10n.text("Workers"), description: L10n.text("Track delegated background work."))
             } actions: {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
@@ -33,7 +33,7 @@ struct WorkersView: View {
                     .fixedSize(horizontal: true, vertical: false)
 
                     HStack(spacing: 8) {
-                        Menu("More actions") {
+                        Menu(L10n.text("More actions")) {
                             scheduleButton
                             reviewButton
                         }
@@ -43,9 +43,9 @@ struct WorkersView: View {
             }
             .padding(20)
             Divider()
-            Picker("Worker filter", selection: $filter) {
+            Picker(L10n.text("Worker filter"), selection: $filter) {
                 ForEach(WorkerFilter.allCases, id: \.self) { filter in
-                    Text(filter.rawValue).tag(filter)
+                    Text(L10n.lookup(filter.rawValue)).tag(filter)
                 }
             }
             .pickerStyle(.segmented)
@@ -64,11 +64,11 @@ struct WorkersView: View {
                     } label: {
                         WorkRow {
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(task.title)
+                                Text(workerTitle(task))
                                     .desktopUIFont(.body, weight: .medium)
                                     .lineLimit(3)
-                                    .help(task.title)
-                                Text(task.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                                    .help(workerTitle(task))
+                                Text(task.updatedAt.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().locale(L10n.locale)))
                                     .desktopUIFont(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -105,11 +105,11 @@ struct WorkersView: View {
     }
 
     private var scheduleButton: some View {
-        Button("New schedule") { showsSchedule = true }
+        Button(L10n.text("New schedule")) { showsSchedule = true }
     }
 
     private var reviewButton: some View {
-        Button("Review task…") { showsReview = true }
+        Button(L10n.text("Review task…")) { showsReview = true }
             .disabled(workspace.state.models.count < 2)
     }
 
@@ -117,7 +117,7 @@ struct WorkersView: View {
         Button {
             showsTask = true
         } label: {
-            Label("Assign task", systemImage: "plus")
+            Label(L10n.text("Assign task"), systemImage: "plus")
         }
         .buttonStyle(.borderedProminent)
     }
@@ -125,7 +125,7 @@ struct WorkersView: View {
     @ViewBuilder
     private var schedules: some View {
         if workspace.state.schedules.isEmpty {
-            ContentUnavailableView("No schedules", systemImage: "calendar")
+            ContentUnavailableView(L10n.text("No schedules"), systemImage: "calendar")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List(workspace.state.schedules) { schedule in
@@ -141,7 +141,7 @@ struct WorkersView: View {
                     }
                 } actions: {
                     if schedule.paused || schedule.nextRun != nil {
-                        Button(schedule.paused ? "Resume" : "Pause") {
+                        Button(schedule.paused ? L10n.text("Resume") : L10n.text("Pause")) {
                             Task { await workspace.setSchedulePaused(schedule.id, paused: !schedule.paused) }
                         }
                         .disabled(workspace.isWorking)
@@ -153,12 +153,12 @@ struct WorkersView: View {
     }
 
     private func scheduleDetail(_ schedule: AidesCore.WorkSchedule) -> String {
-        let action = schedule.kind == .reminder ? "Reminder" : "Analysis"
-        if schedule.paused { return "\(action) · \(schedule.repeatRule.rawValue.capitalized) · Paused" }
+        let action = schedule.kind == .reminder ? L10n.text("Reminder") : L10n.text("Analysis")
+        if schedule.paused { return L10n.text("\(action) · \(L10n.lookup(schedule.repeatRule.rawValue.capitalized)) · Paused") }
         if let date = schedule.nextRun {
-            return "\(action) · \(schedule.repeatRule.rawValue.capitalized) · \(date.formatted(date: .abbreviated, time: .shortened))"
+            return "\(action) · \(L10n.lookup(schedule.repeatRule.rawValue.capitalized)) · \(date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().locale(L10n.locale)))"
         }
-        return "\(action) · Complete"
+        return L10n.text("\(action) · Complete")
     }
 }
 
@@ -170,10 +170,10 @@ private enum WorkerFilter: String, CaseIterable {
 
     var emptyTitle: String {
         switch self {
-        case .active: "No active worker runs"
-        case .history: "No finished worker runs"
-        case .reviews: "No reviews"
-        case .schedules: "No schedules"
+        case .active: L10n.text("No active worker runs")
+        case .history: L10n.text("No finished worker runs")
+        case .reviews: L10n.text("No reviews")
+        case .schedules: L10n.text("No schedules")
         }
     }
 }
@@ -214,29 +214,29 @@ struct WorkerInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(task.kind == .review ? "Review" : "Worker").desktopUIFont(.headline)
+                Text(task.kind == .review ? L10n.text("Review") : L10n.text("Worker")).desktopUIFont(.headline)
                 Spacer()
                 Button(action: close) {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(.borderless)
-                .help("Close inspector")
-                .accessibilityLabel("Close inspector")
+                .help(L10n.text("Close inspector"))
+                .accessibilityLabel(L10n.text("Close inspector"))
             }
             .padding(16)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    PageHeading(task.title)
+                    PageHeading(workerTitle(task))
                         .fixedSize(horizontal: false, vertical: true)
                     TaskStatusView(task: task)
                     if let model = workspace.state.models.first(where: { $0.id == task.modelID }) {
-                        WorkField(label: "Model", value: model.name)
+                        WorkField(label: L10n.text("Model"), value: model.name)
                     }
                     if let scheduledAt = task.scheduledAt {
-                        WorkField(label: "Scheduled", value: scheduledAt.formatted(date: .abbreviated, time: .shortened))
+                        WorkField(label: L10n.text("Scheduled"), value: scheduledAt.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().locale(L10n.locale)))
                     }
-                    WorkField(label: "Updated", value: task.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                    WorkField(label: L10n.text("Updated"), value: task.updatedAt.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().locale(L10n.locale)))
                     if task.kind == .codeProposal {
                         CodeProposalDetails(workspace: workspace, task: task)
                             .id(task.id)
@@ -246,15 +246,15 @@ struct WorkerInspector: View {
                         ApprovalDetails(workspace: workspace, task: task)
                     }
                     if let message = task.error {
-                        Label("Run details", systemImage: "exclamationmark.triangle").desktopUIFont(.headline)
-                        Text(message)
+                        Label(L10n.text("Run details"), systemImage: "exclamationmark.triangle").desktopUIFont(.headline)
+                        Text(L10n.error(message))
                             .desktopUIFont(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                     }
                     if let result = task.result, !result.isEmpty {
-                        Text("Result").desktopUIFont(.headline)
+                        Text(L10n.text("Result")).desktopUIFont(.headline)
                         Text(result)
                             .desktopUIFont(.callout)
                             .fixedSize(horizontal: false, vertical: true)
@@ -275,11 +275,11 @@ struct WorkerInspector: View {
                         .id(task.id)
                     }
                     if task.status == .waiting && task.kind != .review && task.kind != .retiredMail {
-                        Button("Resume run") { Task { await workspace.resume(task.id) } }
+                        Button(L10n.text("Resume run")) { Task { await workspace.resume(task.id) } }
                             .disabled(workspace.isWorking)
                     }
                     if !task.isFinished {
-                        Button("Cancel run", role: .destructive) { Task { await workspace.cancel(task.id) } }
+                        Button(L10n.text("Cancel run"), role: .destructive) { Task { await workspace.cancel(task.id) } }
                             .disabled(workspace.isWorking)
                     }
                 }
@@ -289,6 +289,20 @@ struct WorkerInspector: View {
         }
         .background(.bar)
     }
+}
+
+func workerTitle(_ task: WorkItem) -> String {
+    guard task.parentID != nil, task.kind == .analysis,
+          let separator = task.title.range(of: " · ") else { return task.title }
+    let stage = task.title[..<separator.lowerBound]
+    let model = task.title[separator.upperBound...]
+    if stage.hasPrefix("Interpretation "), let index = Int(stage.dropFirst("Interpretation ".count)) {
+        return L10n.text("Interpretation \(index) · \(model)")
+    }
+    if stage.hasPrefix("Follow-up "), let index = Int(stage.dropFirst("Follow-up ".count)) {
+        return L10n.text("Follow-up \(index) · \(model)")
+    }
+    return task.title
 }
 
 struct NewTaskSheet: View {
@@ -346,25 +360,25 @@ struct NewTaskSheet: View {
 
     private var localInputPicker: some View {
         Group {
-            Picker("Aides data for local model", selection: $localActionID) {
-                Text("No Aides data lookup").tag(String?.none)
-                ForEach(localActions) { action in Text(action.title).tag(Optional(action.id)) }
+            Picker(L10n.text("Aides data for local model"), selection: $localActionID) {
+                Text(L10n.text("No Aides data lookup")).tag(String?.none)
+                ForEach(localActions) { action in Text(L10n.lookup(action.title)).tag(Optional(action.id)) }
             }
-            .help("Run a scoped lookup when the local Worker starts and include the result in its input.")
+            .help(L10n.text("Run a scoped lookup when the local Worker starts and include the result in its input."))
             if let localAction {
                 if projectID == nil && workspace.state.threads.first(where: { $0.id == threadID })?.projectID == nil {
-                    Picker("Project scope", selection: $localProjectID) {
-                        Text("Choose a project").tag(UUID?.none)
+                    Picker(L10n.text("Project scope"), selection: $localProjectID) {
+                        Text(L10n.text("Choose a project")).tag(UUID?.none)
                         ForEach(workspace.state.projects) { project in
                             Text(project.name).tag(Optional(project.id))
                         }
                     }
                 }
                 if localAction.acceptsQuery {
-                    TextField("Search terms (optional)", text: $localQuery)
+                    TextField(L10n.text("Search terms (optional)"), text: $localQuery)
                 }
                 if localAction.acceptsPath {
-                    TextField("Relative path", text: $localPath)
+                    TextField(L10n.text("Relative path"), text: $localPath)
                 }
             }
         }
@@ -386,43 +400,43 @@ struct NewTaskSheet: View {
     }
 
     var body: some View {
-        WorkFormSheet("Assign task") {
-            TextField("Title", text: $title)
-            TextField("Instructions", text: $instruction, axis: .vertical)
+        WorkFormSheet(L10n.text("Assign task")) {
+            TextField(L10n.text("Title"), text: $title)
+            TextField(L10n.text("Instructions"), text: $instruction, axis: .vertical)
                 .lineLimit(3...6)
             ModelPicker(models: workspace.state.models, selection: $modelID,
-                        fallbackLabel: inheritedModelID == nil ? "Server default" : "Use conversation model")
+                        fallbackLabel: inheritedModelID == nil ? L10n.text("Server default") : L10n.text("Use conversation model"))
             if model?.kind.isLocal == true {
                 if !workspace.fileRelay.manifest.grants.isEmpty {
                     ToolkitFolderPicker(
-                        workspace: workspace, selection: $toolkitResourceID, label: "Toolkit folder for this run"
+                        workspace: workspace, selection: $toolkitResourceID, label: L10n.text("Toolkit folder for this run")
                     )
                     .onChange(of: toolkitResourceID) { _, folder in
                         if folder != nil { toolkitMailAccountID = nil }
                     }
                 }
                 ToolkitMailAccountPicker(
-                    workspace: workspace, selection: $toolkitMailAccountID, label: "Mail draft account…"
+                    workspace: workspace, selection: $toolkitMailAccountID, label: L10n.text("Mail draft account…")
                 )
                 .onChange(of: toolkitMailAccountID) { _, account in
                     if account != nil { toolkitResourceID = nil }
                 }
                 if !localReceipts.isEmpty {
-                    Picker("File result for local model", selection: $toolkitInvocationID) {
-                        Text("No file result").tag(UUID?.none)
+                    Picker(L10n.text("File result for local model"), selection: $toolkitInvocationID) {
+                        Text(L10n.text("No file result")).tag(UUID?.none)
                         ForEach(localReceipts) { receipt in
                             let path = receipt.path.isEmpty ? "." : receipt.path
-                            Text("\(receipt.grantName) / \(path) · \(receipt.updatedAt.formatted(date: .omitted, time: .shortened))")
+                            Text("\(receipt.grantName) / \(path) · \(receipt.updatedAt.formatted(.dateTime.hour().minute().locale(L10n.locale)))")
                                 .tag(Optional(receipt.id))
                         }
                     }
                     .disabled(localAction != nil)
-                    .help("Include the selected completed file result in the local model's input for this run.")
+                    .help(L10n.text("Include the selected completed file result in the local model's input for this run."))
                 }
                 if !localActions.isEmpty { localInputPicker }
             }
             if usesCloud && !shareableMemories.isEmpty {
-                Section("Memory to share (up to four)") {
+                Section(L10n.text("Memory to share (up to four)")) {
                     ForEach(shareableMemories) { memory in
                         Toggle(memory.key, isOn: Binding(
                             get: { sharedMemoryIDs.contains(memory.id) },
@@ -438,11 +452,11 @@ struct NewTaskSheet: View {
                     }
                 }
             }
-            Toggle("Start later", isOn: $delayed)
-            if delayed { DatePicker("Start", selection: $scheduledAt, in: Date.now...) }
+            Toggle(L10n.text("Start later"), isOn: $delayed)
+            if delayed { DatePicker(L10n.text("Start"), selection: $scheduledAt, in: Date.now...) }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button(delayed ? "Schedule run" : "Assign") {
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(delayed ? L10n.text("Schedule run") : L10n.text("Assign")) {
                 Task {
                     let request = TaskRequest(
                         title: title.trimmed, instruction: instruction.trimmed.isEmpty ? nil : instruction.trimmed,
@@ -510,31 +524,31 @@ struct NewScheduleSheet: View {
     @ViewState private var modelID: UUID?
 
     var body: some View {
-        WorkFormSheet("New schedule") {
-            TextField("Description", text: $title)
-            Picker("Action", selection: $kind) {
-                Text("Reminder").tag("reminder")
-                Text("Analysis").tag("analysis")
+        WorkFormSheet(L10n.text("New schedule")) {
+            TextField(L10n.text("Description"), text: $title)
+            Picker(L10n.text("Action"), selection: $kind) {
+                Text(L10n.text("Reminder")).tag("reminder")
+                Text(L10n.text("Analysis")).tag("analysis")
             }
-            Picker("Repeat", selection: $repeatRule) {
-                Text("Once").tag("once")
-                Text("Daily").tag("daily")
-                Text("Weekly").tag("weekly")
+            Picker(L10n.text("Repeat"), selection: $repeatRule) {
+                Text(L10n.text("Once")).tag("once")
+                Text(L10n.text("Daily")).tag("daily")
+                Text(L10n.text("Weekly")).tag("weekly")
             }
-            DatePicker("First run", selection: $firstRun, in: Date.now...)
-            TextField("Repeat time zone", text: $timeZone, prompt: Text(TimeZone.current.identifier))
-            Picker("Conversation", selection: $threadID) {
-                Text("Secretary").tag(UUID?.none)
+            DatePicker(L10n.text("First run"), selection: $firstRun, in: Date.now...)
+            TextField(L10n.text("Repeat time zone"), text: $timeZone, prompt: Text(TimeZone.current.identifier))
+            Picker(L10n.text("Conversation"), selection: $threadID) {
+                Text(L10n.text("Secretary")).tag(UUID?.none)
                 ForEach(workspace.state.threads.filter { $0.role != .secretary && $0.archivedAt == nil }) { thread in
-                    Text(thread.title).tag(Optional(thread.id))
+                    Text(chatTitle(thread)).tag(Optional(thread.id))
                 }
             }
             if kind == "analysis" {
                 ModelPicker(models: workspace.state.models, selection: $modelID)
             }
         } actions: {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Create schedule") {
+            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("Create schedule")) {
                 Task {
                     let thread = workspace.state.threads.first { $0.id == threadID }
                     if await workspace.createSchedule(ScheduleRequest(
@@ -557,11 +571,11 @@ struct NewScheduleSheet: View {
 struct ModelPicker: View {
     let models: [ModelProfile]
     @Binding var selection: UUID?
-    var fallbackLabel = "Server default"
+    var fallbackLabel: String? = nil
 
     var body: some View {
-        Picker("Model", selection: $selection) {
-            Text(fallbackLabel).tag(UUID?.none)
+        Picker(L10n.text("Model"), selection: $selection) {
+            Text(fallbackLabel ?? L10n.text("Server default")).tag(UUID?.none)
             ForEach(models) { model in
                 Text(model.name).tag(Optional(model.id))
             }

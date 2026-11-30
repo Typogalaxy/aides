@@ -34,7 +34,7 @@ let package = Package(
                 .product(name: "AsyncHTTPClient", package: "async-http-client")
             ]
         ),
-        .executableTarget(name: "AidesDesktop", dependencies: desktopDependencies),
+        .executableTarget(name: "AidesDesktop", dependencies: desktopDependencies, resources: [.process("Resources")]),
         .testTarget(name: "AidesCoreTests", dependencies: ["AidesCore"]),
         .testTarget(name: "AidesExecutionTests", dependencies: ["AidesExecution"])
     ]

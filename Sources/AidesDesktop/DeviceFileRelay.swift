@@ -85,7 +85,11 @@ final class DeviceFileRelay {
     private(set) var manifest = DeviceFileManifest()
     private(set) var pendingMove: DeviceFileJob?
     private(set) var isWorking = false
-    var error: String?
+    private var errorMessage: String?
+    var error: String? {
+        get { errorMessage.map(L10n.error) }
+        set { errorMessage = newValue }
+    }
 
     @ObservationIgnored private var client: ServerClient?
     @ObservationIgnored private var runTask: Task<Void, Never>?
@@ -303,6 +307,7 @@ final class DeviceFileRelay {
                 result = job.operation == .create ? "File created." : "File updated."
             }
             guard result.utf8.count <= 16_384 else { throw RelayError.oversize }
+            // Receipts use canonical text so paired clients can display them in their own language.
             return FileJobOutcome(result: result)
         } catch {
             return FileJobOutcome(error: error.localizedDescription)

@@ -7,18 +7,18 @@ struct ComputerAppshotPreview: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ComputerReviewSheet(title: "Review current window") {
-            ComputerDetailRow("App", value: appshot.observation.appID)
-            ComputerDetailRow("Window", value: appshot.observation.windowTitle.isEmpty ? "Untitled" : appshot.observation.windowTitle)
+        ComputerReviewSheet(title: L10n.text("Review current window")) {
+            ComputerDetailRow(L10n.text("App"), value: appshot.observation.appID)
+            ComputerDetailRow(L10n.text("Window"), value: appshot.observation.windowTitle.isEmpty ? L10n.text("Untitled") : appshot.observation.windowTitle)
             if let data = appshot.observation.screenshot, let image = NSImage(data: data) {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: 250, alignment: .leading)
-                    .accessibilityLabel("Window screenshot")
+                    .accessibilityLabel(L10n.text("Window screenshot"))
             }
             if let notice = appshot.observation.notice {
-                Text(notice).desktopUIFont(.caption).foregroundStyle(.secondary)
+                Text(L10n.error(notice)).desktopUIFont(.caption).foregroundStyle(.secondary)
             }
             ForEach(appshot.observation.elements) { element in
                 VStack(alignment: .leading, spacing: 2) {
@@ -30,7 +30,7 @@ struct ComputerAppshotPreview: View {
                 }
             }
         } actions: {
-            Button("Done") { dismiss() }
+            Button(L10n.text("Done")) { dismiss() }
                 .keyboardShortcut(.cancelAction)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }

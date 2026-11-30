@@ -13,10 +13,10 @@ struct ToolkitCommandsView: View {
 
     var body: some View {
         Form {
-            Section("Host commands") {
-                Button("Refresh commands and runs") { Task { await refresh() } }
+            Section(L10n.text("Host commands")) {
+                Button(L10n.text("Refresh commands and runs")) { Task { await refresh() } }
                 if commands.isEmpty {
-                    Text("Configure project commands on the Aides server to make them available here.")
+                    Text(L10n.text("Configure project commands on the Aides server to make them available here."))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(commands, id: \.id) { command in
@@ -26,26 +26,26 @@ struct ToolkitCommandsView: View {
                             Text(projectName(command)).desktopUIFont(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Review run…") { confirming = command }
+                        Button(L10n.text("Review run…")) { confirming = command }
                     }
                 }
             }
-            Section("Recent runs") {
-                if runs.isEmpty { Text("No recorded command runs.").foregroundStyle(.secondary) }
+            Section(L10n.text("Recent runs")) {
+                if runs.isEmpty { Text(L10n.text("No recorded command runs.")).foregroundStyle(.secondary) }
                 ForEach(runs, id: \.id) { run in
                     VStack(alignment: .leading, spacing: 8) {
                         SettingsDetail(
                             commands.first { $0.id == run.commandID }?.label ?? run.commandID,
-                            value: run.status.rawValue.capitalized
+                            value: L10n.lookup(run.status.rawValue.capitalized)
                         )
                         if let exitCode = run.exitCode {
-                            LabeledContent("Exit code", value: String(exitCode))
+                            LabeledContent(L10n.text("Exit code"), value: String(exitCode))
                         }
                         if let message = run.message {
-                            Text(message).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(L10n.error(message)).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                         if let output = run.output, !output.isEmpty {
-                            DisclosureGroup("Output") {
+                            DisclosureGroup(L10n.text("Output")) {
                                 ScrollView {
                                     Text(output)
                                         .desktopCodeFont()
@@ -56,7 +56,7 @@ struct ToolkitCommandsView: View {
                             }
                         }
                         if run.status.isActive {
-                            Button(run.stopRequested == true ? "Stop requested" : "Cancel run", role: .destructive) {
+                            Button(run.stopRequested == true ? L10n.text("Stop requested") : L10n.text("Cancel run"), role: .destructive) {
                                 Task { await cancel(run) }
                             }
                             .disabled(run.stopRequested == true)
@@ -67,7 +67,7 @@ struct ToolkitCommandsView: View {
             }
             if let error {
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).textSelection(.enabled)
+                    Label(L10n.error(error), systemImage: "exclamationmark.triangle").foregroundStyle(.orange).textSelection(.enabled)
                 }
             }
         }
@@ -82,19 +82,19 @@ struct ToolkitCommandsView: View {
                 await refresh()
             }
         }
-        .confirmationDialog("Run this command?", isPresented: Binding(
+        .confirmationDialog(L10n.text("Run this command?"), isPresented: Binding(
             get: { confirming != nil },
             set: { if !$0 { confirming = nil } }
         ), presenting: confirming) { command in
-            Button("Confirm and run") { Task { await run(command) } }
+            Button(L10n.text("Confirm and run")) { Task { await run(command) } }
         } message: { command in
             let arguments = (try? JSONEncoder().encode(command.arguments)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
-            Text("\(command.label) · \(projectName(command))\n\(command.executable)\nArguments: \(arguments)\nTimeout: \(command.timeoutSeconds) seconds")
+            Text(L10n.text("\(command.label) · \(projectName(command))\n\(command.executable)\nArguments: \(arguments)\nTimeout: \(command.timeoutSeconds) seconds"))
         }
     }
 
     private func projectName(_ command: ToolkitCommand) -> String {
-        workspace.state.projects.first { $0.id == command.projectID }?.name ?? "Project on server"
+        workspace.state.projects.first { $0.id == command.projectID }?.name ?? L10n.text("Project on server")
     }
 
     private func refresh() async {
