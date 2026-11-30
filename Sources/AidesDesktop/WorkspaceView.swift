@@ -218,7 +218,7 @@ struct WorkspaceView: View {
 
     private func destinationButton(_ destination: WorkspacePage) -> some View {
         let approvalCount = destination == .workers
-            ? workspace.state.tasks.count { $0.status == .waitingApproval }
+            ? workspace.state.workerRuns.count { $0.status == .waitingApproval }
             : 0
         let title = approvalCount > 0 ? "\(destination.title), \(approvalCount) awaiting approval" : destination.title
         return railButton(title, icon: destination.icon, highlighted: page == destination) {

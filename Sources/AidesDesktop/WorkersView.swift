@@ -11,19 +11,18 @@ struct WorkersView: View {
     @ViewState private var filter = WorkerFilter.active
 
     private var shownTasks: [WorkItem] {
-        workspace.state.tasks.reversed().filter { task in
-            switch filter {
-            case .active: !task.isFinished
-            case .history: task.isFinished
-            case .schedules: false
-            }
+        switch filter {
+        case .active: workspace.state.workerRuns.reversed().filter { !$0.isFinished }
+        case .history: workspace.state.workerRuns.reversed().filter(\.isFinished)
+        case .reviews: workspace.state.tasks.reversed().filter { $0.kind == .review }
+        case .schedules: []
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             WorkRow {
-                PageHeading("Workers", description: "Follow runs, review requests and manage scheduled work.")
+                PageHeading("Workers", description: "Track delegated background work.")
             } actions: {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
@@ -51,12 +50,12 @@ struct WorkersView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(maxWidth: 305)
+            .frame(maxWidth: 380)
             .padding(15)
             if filter == .schedules {
                 schedules
             } else if shownTasks.isEmpty {
-                ContentUnavailableView(filter == .history ? "No completed runs" : "No active runs", systemImage: "gearshape.2")
+                ContentUnavailableView(filter.emptyTitle, systemImage: "gearshape.2")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(shownTasks) { task in
@@ -96,7 +95,7 @@ struct WorkersView: View {
         }
         .sheet(isPresented: $showsReview) {
             NewReviewSheet(workspace: workspace) { id in
-                filter = .active
+                filter = .reviews
                 inspect(id)
             }
         }
@@ -166,7 +165,17 @@ struct WorkersView: View {
 private enum WorkerFilter: String, CaseIterable {
     case active = "Active"
     case history = "History"
+    case reviews = "Reviews"
     case schedules = "Schedules"
+
+    var emptyTitle: String {
+        switch self {
+        case .active: "No active worker runs"
+        case .history: "No finished worker runs"
+        case .reviews: "No reviews"
+        case .schedules: "No schedules"
+        }
+    }
 }
 
 struct TaskStatusView: View {
@@ -205,14 +214,14 @@ struct WorkerInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Worker").desktopUIFont(.headline)
+                Text(task.kind == .review ? "Review" : "Worker").desktopUIFont(.headline)
                 Spacer()
                 Button(action: close) {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(.borderless)
-                .help("Close worker")
-                .accessibilityLabel("Close worker")
+                .help("Close inspector")
+                .accessibilityLabel("Close inspector")
             }
             .padding(16)
             Divider()

@@ -465,6 +465,7 @@ struct ActivityView: View {
     let state: AppState
 
     var body: some View {
+        let workerRuns = state.workerRuns
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 PageHeading("Activity", description: "Usage recorded by the server.")
@@ -478,9 +479,9 @@ struct ActivityView: View {
                 }
                 Divider()
                 Text("Worker runs").desktopUIFont(.headline)
-                LabeledContent("Active", value: state.tasks.filter { !$0.isFinished }.count.formatted())
-                LabeledContent("Completed", value: state.tasks.filter { $0.status == .completed }.count.formatted())
-                LabeledContent("Failed", value: state.tasks.filter { $0.status == .failed }.count.formatted())
+                LabeledContent("Active", value: workerRuns.filter { !$0.isFinished }.count.formatted())
+                LabeledContent("Completed", value: workerRuns.filter { $0.status == .completed }.count.formatted())
+                LabeledContent("Failed", value: workerRuns.filter { $0.status == .failed }.count.formatted())
             }
             .padding(24)
             .frame(maxWidth: 880, alignment: .leading)

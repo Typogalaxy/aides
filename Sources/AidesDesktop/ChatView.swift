@@ -35,8 +35,12 @@ struct ChatView: View {
         return "global"
     }
 
-    private var tasks: [WorkItem] {
-        workspace.state.tasks.filter { $0.threadID == conversation.id && $0.kind != .conversation }
+    private var workerRuns: [WorkItem] {
+        workspace.state.workerRuns.filter { $0.threadID == conversation.id }
+    }
+
+    private var reviews: [WorkItem] {
+        workspace.state.tasks.filter { $0.threadID == conversation.id && $0.kind == .review }
     }
 
     private var desktopTasks: [ComputerRun] {
@@ -130,10 +134,17 @@ struct ChatView: View {
                     conversationActions(inMenu: true)
                     Divider()
                 }
-                if !tasks.isEmpty {
+                if !workerRuns.isEmpty {
                     Menu("Conversation workers") {
-                        ForEach(tasks.reversed()) { task in
+                        ForEach(workerRuns.reversed()) { task in
                             Button(task.title) { showWorker(task.id) }
+                        }
+                    }
+                }
+                if !reviews.isEmpty {
+                    Menu("Conversation reviews") {
+                        ForEach(reviews.reversed()) { review in
+                            Button(review.title) { showWorker(review.id) }
                         }
                     }
                 }

@@ -240,5 +240,9 @@ public struct AppState: Codable, Sendable {
     public var metrics = UsageMetrics()
     public var schedules: [WorkSchedule] = []
 
+    public var workerRuns: [WorkItem] {
+        tasks.filter { $0.kind == .analysis || $0.kind == .codeProposal }
+    }
+
     public init() {}
 }

@@ -2,6 +2,28 @@ import AidesCore
 import Foundation
 import Testing
 
+@Test func workerRunsOnlyIncludeDelegatedModelWork() throws {
+    var state = AppState()
+    let secretary = state.threads[0]
+    let project = Conversation(title: "Project", role: .project)
+    let review = WorkItem(title: "Review plan", kind: .review)
+    let analysis = WorkItem(title: "Research", kind: .analysis)
+    let scheduledAnalysis = WorkItem(title: "Scheduled research", kind: .analysis, scheduleID: UUID())
+    let reviewer = WorkItem(title: "Review interpretation", kind: .analysis, parentID: review.id)
+    let proposal = WorkItem(title: "Propose a change", kind: .codeProposal)
+    state.tasks = [
+        WorkItem(title: "Reply to Secretary", threadID: secretary.id, kind: .conversation),
+        WorkItem(title: "Reply to Project", threadID: project.id, kind: .conversation),
+        WorkItem(title: "Reminder", kind: .reminder, scheduleID: UUID()),
+        WorkItem(title: "Old mail job", kind: .retiredMail),
+        review, analysis, scheduledAnalysis, reviewer, proposal
+    ]
+
+    let restored = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
+    #expect(restored.workerRuns.map(\.id) == [analysis.id, scheduledAnalysis.id, reviewer.id, proposal.id])
+    #expect(restored.tasks.count == state.tasks.count)
+}
+
 @Test func storeRestoresTheOriginalConversationAndRevision() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
