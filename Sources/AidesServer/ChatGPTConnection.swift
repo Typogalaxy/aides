@@ -1,5 +1,6 @@
 import AidesCore
 import AidesExecution
+import CryptoKit
 import Foundation
 import Vapor
 
@@ -94,15 +95,14 @@ actor ChatGPTConnection {
         guard !changing, let profile = try loadProfile(), profile.tokens != nil else {
             throw Abort(.conflict, reason: "Sign in to ChatGPT before refreshing its models.")
         }
-        let token = try await validToken(for: profile.id)
-        guard !changing else { throw busy() }
         changing = true
         defer { changing = false }
+        let token = try await validToken(for: profile.id)
         let catalog = try await ChatGPTPlan.models(accessToken: token)
         return try await publish(catalog, profile: profile, deviceID: deviceID)
     }
 
-    func disconnect(deviceID: UUID) async throws -> (state: AppState, revoked: Bool) {
+    func disconnect() async throws -> (state: AppState, revoked: Bool) {
         guard !changing, refreshTask == nil else { throw busy() }
         changing = true
         defer { changing = false }
@@ -120,7 +120,6 @@ actor ChatGPTConnection {
             try save(profile)
         }
         let state = try await store.update { state in
-            guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
             state.app.models.removeAll { $0.kind == .chatGPT }
             state.app.chatGPTAccount = nil
             state.revise()
@@ -157,20 +156,30 @@ actor ChatGPTConnection {
     ) async throws -> AppState {
         try await store.update { state in
             guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
-            let previous = state.app.models.filter { $0.kind == .chatGPT && $0.connectionID == profile.id }
             var seen: Set<String> = []
             state.app.models.removeAll { $0.kind == .chatGPT }
             for model in catalog where seen.insert(model.slug).inserted {
-                let existing = previous.first { $0.model == model.slug }
                 state.app.models.append(ModelProfile(
-                    id: existing?.id ?? UUID(), name: model.displayName, kind: .chatGPT, endpoint: ChatGPTPlan.resource,
-                    model: model.slug, hasCredential: true, connectionID: profile.id
+                    id: Self.modelID(connection: profile.id, slug: model.slug), name: model.displayName,
+                    kind: .chatGPT, endpoint: ChatGPTPlan.resource, model: model.slug,
+                    hasCredential: true, connectionID: profile.id
                 ))
             }
             state.app.chatGPTAccount = profile.email ?? "Connected"
             state.revise()
             return state.app
         }
+    }
+
+    // Preserve selections and queued work even if a model temporarily leaves the account catalog.
+    private static func modelID(connection: UUID, slug: String) -> UUID {
+        var bytes = Array(SHA256.hash(data: Data((connection.uuidString + "/" + slug).utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0f) | 0x80
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
     }
 
     private func hostID() throws -> String {
@@ -213,8 +222,8 @@ func registerChatGPTRoutes(_ app: Application, api: any RoutesBuilder, service: 
         return try await json(service.chatGPT.refreshCatalog(deviceID: device))
     }
     api.delete("models", "chatgpt") { request in
-        let device = try await service.authenticatedDevice(request)
-        let result = try await service.chatGPT.disconnect(deviceID: device)
+        _ = try await service.authenticatedDevice(request)
+        let result = try await service.chatGPT.disconnect()
         return try json(ChatGPTSignOut(state: result.state, revoked: result.revoked))
     }
     app.get("auth", "callback") { request in

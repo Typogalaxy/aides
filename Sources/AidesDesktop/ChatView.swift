@@ -381,6 +381,13 @@ struct ChatView: View {
                         sendButton
                     }
                 }
+                if selectedModel?.kind == .chatGPT {
+                    HStack(spacing: 8) {
+                        Text("Using ChatGPT plan").foregroundStyle(.secondary)
+                        Link("Manage usage", destination: ChatGPTLinks.usage)
+                    }
+                    .desktopUIFont(.caption)
+                }
             }
             .padding(12)
             .background(.background, in: .rect(cornerRadius: 16))
@@ -478,6 +485,9 @@ struct ChatView: View {
     private func replyError(_ task: WorkItem, error: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(error).foregroundStyle(.secondary)
+            if workspace.state.models.contains(where: { $0.id == task.modelID && $0.kind == .chatGPT }) {
+                Link("Manage ChatGPT plan usage", destination: ChatGPTLinks.usage)
+            }
             if task.status == .waiting, conversation.archivedAt == nil {
                 Button("Retry reply") { Task { await workspace.resume(task.id) } }
                     .disabled(workspace.isWorking)

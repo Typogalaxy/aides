@@ -562,6 +562,17 @@ def exercise(server, mock_ollama):
     inherited = find(state["tasks"], title="Inherited model fixture")
     require(inherited["modelID"] == local_b, "The Worker did not inherit the conversation model")
     wait_for_task(client, inherited["id"], "completed")
+    state = client.post("/models", {
+        "name": "Cloud conversation fixture", "kind": "openAI", "model": "fixture-chat",
+        "endpoint": "https://api.openai.com/v1", "apiKey": "fixture-key",
+    })
+    cloud_chat = find(state["models"], name="Cloud conversation fixture")["id"]
+    client.post(route + "/messages", {"text": "Unapproved cloud message", "modelID": cloud_chat}, status=403)
+    client.post(route + "/messages", {
+        "text": "sk-proj-" + "A" * 24, "modelID": cloud_chat, "approveCloud": True,
+    }, status=400)
+    require(find(client.state()["threads"], id=follow_up["id"])["modelID"] == local_b,
+            "A rejected cloud message changed the conversation model")
     print("PASS explicit chat model selection and Worker inheritance")
 
     due = (datetime.now(timezone.utc) + timedelta(seconds=3)).isoformat(timespec="milliseconds")

@@ -1,4 +1,9 @@
 import AidesCore
+import Foundation
+
+enum ChatGPTLinks {
+    static let usage = URL(string: "https://chatgpt.com/settings/usage")!
+}
 
 extension Conversation {
     var icon: String {

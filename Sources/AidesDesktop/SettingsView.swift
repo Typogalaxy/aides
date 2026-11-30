@@ -63,6 +63,18 @@ private struct ModelSettingsView: View {
 
     var body: some View {
         Form {
+            Section("Local models") {
+                ForEach(workspace.state.models.filter { $0.kind.isLocal }) { model in
+                    modelRow(model)
+                }
+                Button("Add local model…") { showsModel = true }
+            }
+            Section("Cloud providers") {
+                ChatGPTConnectionSettings(workspace: workspace)
+                ForEach(workspace.state.models.filter { !$0.kind.isLocal && $0.kind != .chatGPT }) { model in
+                    modelRow(model)
+                }
+            }
             Section("Background settings") {
                 Picker("Local automation model", selection: $selection) {
                     if loadedModelID == nil { Text("Choose a local model").tag(UUID?.none) }
@@ -92,18 +104,6 @@ private struct ModelSettingsView: View {
                 .disabled(workspace.isWorking || (
                     preference == loadedPreference && selection == loadedModelID && reviewModelID == loadedReviewModelID
                 ))
-            }
-            Section("Local models") {
-                ForEach(workspace.state.models.filter { $0.kind.isLocal }) { model in
-                    modelRow(model)
-                }
-                Button("Add local model…") { showsModel = true }
-            }
-            Section("Cloud providers") {
-                ChatGPTConnectionSettings(workspace: workspace)
-                ForEach(workspace.state.models.filter { !$0.kind.isLocal && $0.kind != .chatGPT }) { model in
-                    modelRow(model)
-                }
             }
         }
         .formStyle(.grouped)
@@ -138,6 +138,8 @@ private struct ModelSettingsView: View {
 private struct ChatGPTConnectionSettings: View {
     let workspace: Workspace
     @Environment(\.openURL) private var openURL
+    @AppStorage("aides.chatGPTPlanWelcomeShown") private var welcomeShown = false
+    @ViewState private var showsWelcome = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -152,6 +154,9 @@ private struct ChatGPTConnectionSettings: View {
                     VStack(alignment: .leading) { connectionActions }
                 }
             } else {
+                Text("Eligible requests can use your ChatGPT plan or credits balance.")
+                    .desktopUIFont(.caption)
+                    .foregroundStyle(.secondary)
                 signInButton("Continue with ChatGPT")
             }
             if !workspace.canConnectChatGPTOnThisMac {
@@ -160,12 +165,24 @@ private struct ChatGPTConnectionSettings: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .onChange(of: workspace.state.chatGPTAccount) { _, account in
+            guard account != nil, !welcomeShown else { return }
+            welcomeShown = true
+            showsWelcome = true
+        }
+        .alert("You’re using your ChatGPT plan", isPresented: $showsWelcome) {
+            Button("Got it", role: .cancel) {}
+            Button("Manage usage") { openURL(ChatGPTLinks.usage) }
+        } message: {
+            Text("Eligible requests use your ChatGPT plan when you select one of its models. You can manage usage in ChatGPT settings.")
+        }
     }
 
     @ViewBuilder
     private var connectionActions: some View {
         Button("Refresh models") { Task { await workspace.refreshChatGPTModels() } }
             .disabled(workspace.isWorking)
+        Link("Manage usage", destination: ChatGPTLinks.usage)
         signInButton("Reconnect")
         Button("Disconnect", role: .destructive) { Task { await workspace.disconnectChatGPT() } }
             .disabled(workspace.isWorking)
@@ -510,6 +527,10 @@ struct ActivityView: View {
                 LabeledContent("Active", value: workerRuns.filter { !$0.isFinished }.count.formatted())
                 LabeledContent("Completed", value: workerRuns.filter { $0.status == .completed }.count.formatted())
                 LabeledContent("Failed", value: workerRuns.filter { $0.status == .failed }.count.formatted())
+                if state.chatGPTAccount != nil {
+                    Link("Manage ChatGPT plan usage", destination: ChatGPTLinks.usage)
+                        .desktopUIFont(.callout)
+                }
             }
             .padding(24)
             .frame(maxWidth: 880, alignment: .leading)

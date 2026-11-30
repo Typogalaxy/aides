@@ -178,6 +178,39 @@ struct ModelClientTests {
         #expect(query["state"] == "new-state")
     }
 
+    @Test func chatGPTIdentityRequiresASignedTokenForThisClientAndAttempt() async throws {
+        // Signed with a throwaway test key. The fixture has no provider access.
+        let token = [
+            "eyJhbGciOiJSUzI1NiIsImtpZCI6ImZpeHR1cmUifQ",
+            "eyJpc3MiOiJodHRwczovL2F1dGgub3BlbmFpLmNvbSIsImF1ZCI6Im9haWFwcF9maXh0dXJlIiwic3ViIjoidGVzdC1zdWJqZWN0IiwiZXhwIjo0MTAyNDQ0ODAwLCJub25jZSI6ImZpeHR1cmUtbm9uY2UifQ",
+            "S5CuMfCUnoJz_x7bl4zlutsKz3cCMYvvLLphAHwILIAdNQQj7uNWsj4Qm3gAArmuJHqmVJlxuf9QRxfYXEM2NswKDhrE8CJkU0gYXhnZTx6SxRtWIVNxrapKRQp4MArDHgLAzOQyo0vASny7DuQTNdPushUA8chKp9KDCTipXv1yKE_qR53KM_FqkWjGibFJRtDOBWOBoaQ1NL1PnDklBZWI5mG9TixTy_VbnOHQc-NMrlndGxhow0Zv4rhZd8uZMi670a9OoP0VPd2Y2AvF22Fwh_m0AxlBFU85xaVyBAS3QVMTKxM1LchVmJuQD0U01fWeKigmvEREnu7dFVqyjQ"
+        ].joined(separator: ".")
+        let exchange: ModelClient.Exchange = { outbound in
+            #expect(outbound.url?.absoluteString == "https://auth.openai.com/.well-known/jwks.json")
+            return fixture(#"{"keys":[{"kty":"RSA","kid":"fixture","n":"yKbPzhEyxgrq47G6IwuPYcVgjVx9twdfHucLvjeK_Z-4GplKMWsA8YMtQXq2Bsj9MwUHeY8L13BHdeLwBl_0jTe6bWyCg9JaYU0SPe0ghMx0hVpQ24rtM4lbelXaVyhFjAqtV7bAoPa5oqCOgh78EnxpeRFx6SNETwlgd2kCTBYKlBr2KiT-0-YKNXB8q6oD4fxK9zd06RVdT1PNxxBmjq1IUe3S7WCox_IgLCt3One-kDDVTC2sjzvecUkd2LR_hri2MVXAtl4GnEFw8JmBnP5HntYDvgfK6adH2f-uIV36JpXn-KnWu5hWte0WIq6M7huo_IRkCC816E6KvCSn-w","e":"AQAB"}]}"#)
+        }
+        let identity = try await ChatGPTPlan.verifyIdentity(
+            token, clientID: "oaiapp_fixture", nonce: "fixture-nonce", exchange: exchange
+        )
+        #expect(identity.subject == "test-subject")
+        await #expect(throws: ModelExecutionError.unauthorized) {
+            try await ChatGPTPlan.verifyIdentity(
+                token, clientID: "oaiapp_wrong", nonce: "fixture-nonce", exchange: exchange
+            )
+        }
+        await #expect(throws: ModelExecutionError.unauthorized) {
+            try await ChatGPTPlan.verifyIdentity(
+                token, clientID: "oaiapp_fixture", nonce: "wrong-nonce", exchange: exchange
+            )
+        }
+        let tampered = token.split(separator: ".").dropLast().joined(separator: ".") + ".AAAA"
+        await #expect(throws: ModelExecutionError.unauthorized) {
+            try await ChatGPTPlan.verifyIdentity(
+                tampered, clientID: "oaiapp_fixture", nonce: "fixture-nonce", exchange: exchange
+            )
+        }
+    }
+
     @Test func anthropicReadsTextAndUsage() async throws {
         let client = ModelClient { outbound in
             #expect(outbound.url?.absoluteString == "https://api.anthropic.com/v1/messages")

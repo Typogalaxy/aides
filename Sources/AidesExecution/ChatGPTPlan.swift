@@ -34,21 +34,20 @@ public enum ChatGPTPlan {
         }
     }
 
-    enum Audience: Decodable {
-        case values([String])
+    struct Audience: Decodable {
+        let values: [String]
 
         init(from decoder: Decoder) throws {
             let value = try decoder.singleValueContainer()
             if let audience = try? value.decode(String.self) {
-                self = .values([audience])
+                values = [audience]
             } else {
-                self = .values(try value.decode([String].self))
+                values = try value.decode([String].self)
             }
         }
 
         func matches(_ clientID: String) -> Bool {
-            if case let .values(values) = self { return values == [clientID] }
-            return false
+            values == [clientID]
         }
     }
 
@@ -117,6 +116,12 @@ public enum ChatGPTPlan {
     }
 
     public static func verifyIdentity(_ token: String?, clientID: String, nonce: String) async throws -> Identity {
+        try await verifyIdentity(token, clientID: clientID, nonce: nonce, exchange: ModelTransport.exchange)
+    }
+
+    static func verifyIdentity(
+        _ token: String?, clientID: String, nonce: String, exchange: ModelClient.Exchange
+    ) async throws -> Identity {
         guard let token, token.utf8.count <= 16_384 else { throw ModelExecutionError.unauthorized }
         let pieces = token.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         let decoder = JSONDecoder()
@@ -129,7 +134,7 @@ public enum ChatGPTPlan {
             throw ModelExecutionError.unauthorized
         }
         let request = URLRequest(url: URL(string: issuer + "/.well-known/jwks.json")!)
-        let keys = try ModelTransport.decode(KeySet.self, from: await ModelTransport.exchange(request))
+        let keys = try ModelTransport.decode(KeySet.self, from: await exchange(request))
         guard let key = keys.keys.first(where: { $0.kid == header.kid && $0.kty == "RSA" }),
               let modulus = key.n.flatMap(decodeURL), let exponent = key.e.flatMap(decodeURL),
               !modulus.isEmpty, !exponent.isEmpty else { throw ModelExecutionError.unauthorized }
