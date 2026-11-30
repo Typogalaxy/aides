@@ -63,8 +63,8 @@ private struct ModelSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Defaults") {
-                Picker("Secretary’s local model", selection: $selection) {
+            Section("Background settings") {
+                Picker("Local automation model", selection: $selection) {
                     if loadedModelID == nil { Text("Choose a local model").tag(UUID?.none) }
                     ForEach(workspace.state.models.filter { $0.kind.isLocal }) { model in
                         Text(model.name).tag(Optional(model.id))
@@ -79,7 +79,7 @@ private struct ModelSettingsView: View {
                 .help("Review cloud requests and proposed file changes using a local model.")
                 TextField("Global reply preference", text: $preference, axis: .vertical)
                     .lineLimit(3...6)
-                Button("Save defaults") {
+                Button("Save settings") {
                     Task {
                         let reviewerChanged = reviewModelID != loadedReviewModelID
                         await workspace.saveSettings(
@@ -93,25 +93,16 @@ private struct ModelSettingsView: View {
                     preference == loadedPreference && selection == loadedModelID && reviewModelID == loadedReviewModelID
                 ))
             }
-            Section("Available models") {
-                ForEach(workspace.state.models) { model in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(model.name).desktopUIFont(.body, weight: .medium)
-                            Text("\(model.kindLabel) · \(model.model)")
-                                .desktopUIFont(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if model.hasCredential {
-                            Image(systemName: "key.fill")
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Credential saved on server")
-                        }
-                    }
-                    .padding(.vertical, 3)
+            Section("Local models") {
+                ForEach(workspace.state.models.filter { $0.kind.isLocal }) { model in
+                    modelRow(model)
                 }
-                Button("Add model…") { showsModel = true }
+                Button("Add local model…") { showsModel = true }
+            }
+            Section("Cloud providers") {
+                ForEach(workspace.state.models.filter { !$0.kind.isLocal }) { model in
+                    modelRow(model)
+                }
             }
         }
         .formStyle(.grouped)
@@ -131,6 +122,16 @@ private struct ModelSettingsView: View {
             AddModelSheet(workspace: workspace)
         }
     }
+
+    private func modelRow(_ model: ModelProfile) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.name).desktopUIFont(.body, weight: .medium)
+            Text("\(model.kindLabel) · \(model.model)")
+                .desktopUIFont(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 3)
+    }
 }
 
 private struct AddModelSheet: View {
@@ -141,14 +142,13 @@ private struct AddModelSheet: View {
     @ViewState private var kind = ProviderKind.ollama
     @ViewState private var endpoint = ProviderKind.ollama.suggestedEndpoint
     @ViewState private var model = ""
-    @ViewState private var key = ""
 
     private var providers: [ProviderKind] {
-        [.ollama, .openAI, .claude, .codex, .claudeCode, .mock]
+        [.ollama, .mock]
     }
 
     var body: some View {
-        SettingsFormSheet(title: "Add model") {
+        SettingsFormSheet(title: "Add local model") {
             SettingsField("Display name") {
                 TextField("", text: $name)
             }
@@ -162,21 +162,8 @@ private struct AddModelSheet: View {
                 SettingsField("Model identifier") {
                     TextField("", text: $model)
                 }
-                if kind == .codex || kind == .claudeCode {
-                    let executablePath = kind == .codex ? "AIDES_CODEX_PATH" : "AIDES_CLAUDE_CODE_PATH"
-                    Text("Sign in to the official CLI on the server Mac. Set its absolute path using \(executablePath) before starting the server.")
-                        .desktopUIFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    SettingsField("Endpoint") {
-                        TextField("", text: $endpoint)
-                    }
-                }
-            }
-            if kind.needsAPIKey {
-                SettingsField("API key") {
-                    SecureField("", text: $key)
+                SettingsField("Endpoint") {
+                    TextField("", text: $endpoint)
                 }
             }
         } actions: {
@@ -187,10 +174,9 @@ private struct AddModelSheet: View {
                     let saved = await workspace.addModel(ModelRequest(
                         name: name.trimmed, kind: kind.rawValue, endpoint: endpoint.trimmed,
                         model: kind == .mock ? "mock" : identifier,
-                        apiKey: kind.needsAPIKey && !key.trimmed.isEmpty ? key.trimmed : nil
+                        apiKey: nil
                     ))
                     if saved {
-                        key = ""
                         dismiss()
                     }
                 }
@@ -202,16 +188,11 @@ private struct AddModelSheet: View {
         .onChange(of: kind) { _, value in
             endpoint = value.suggestedEndpoint
             model = ""
-            key = ""
         }
     }
 
     private var providerIsConfigured: Bool {
-        switch kind {
-        case .mock: true
-        case .codex, .claudeCode: !model.trimmed.isEmpty
-        default: !endpoint.trimmed.isEmpty && !model.trimmed.isEmpty && (!kind.needsAPIKey || !key.trimmed.isEmpty)
-        }
+        kind == .mock || (!endpoint.trimmed.isEmpty && !model.trimmed.isEmpty)
     }
 }
 
