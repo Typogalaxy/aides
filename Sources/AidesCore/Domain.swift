@@ -166,7 +166,7 @@ public struct WorkItem: Codable, Identifiable, Sendable {
 }
 
 public enum ProviderKind: String, Codable, Sendable {
-    case ollama, openAI, claude, codex, claudeCode, mock
+    case ollama, openAI, chatGPT, claude, codex, claudeCode, mock
 
     public var isLocal: Bool {
         self == .ollama || self == .mock
@@ -183,14 +183,19 @@ public struct ModelProfile: Codable, Identifiable, Sendable {
     public let kind: ProviderKind
     public let endpoint: String
     public let model: String
+    public let connectionID: UUID?
     public var hasCredential: Bool
 
-    public init(name: String, kind: ProviderKind, endpoint: String, model: String, hasCredential: Bool = false) {
-        id = UUID()
+    public init(
+        id: UUID = UUID(), name: String, kind: ProviderKind, endpoint: String, model: String,
+        hasCredential: Bool = false, connectionID: UUID? = nil
+    ) {
+        self.id = id
         self.name = name
         self.kind = kind
         self.endpoint = endpoint
         self.model = model
+        self.connectionID = connectionID
         self.hasCredential = hasCredential
     }
 }
@@ -235,6 +240,7 @@ public struct AppState: Codable, Sendable {
     public var projects: [Project] = []
     public var tasks: [WorkItem] = []
     public var models: [ModelProfile] = []
+    public var chatGPTAccount: String?
     public var devices: [PairedDevice] = []
     public var settings = PreferenceSettings()
     public var metrics = UsageMetrics()

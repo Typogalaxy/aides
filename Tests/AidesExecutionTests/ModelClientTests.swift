@@ -125,6 +125,59 @@ struct ModelClientTests {
         #expect(output.outputTokens == 12)
     }
 
+    @Test func chatGPTPlanUsesOfficialStreamingContract() async throws {
+        let chunks = RecordedChunks()
+        let client = ModelClient(exchange: { _ in throw TestError.unexpectedRequest }) { outbound, receive in
+            #expect(outbound.url?.absoluteString == "https://api.openai.com/v1/responses")
+            #expect(outbound.value(forHTTPHeaderField: "Authorization") == "Bearer oauth-fixture")
+            let body = try Self.body(outbound)
+            #expect(body["stream"] as? Bool == true)
+            #expect(body["store"] as? Bool == false)
+            #expect(body["max_output_tokens"] == nil)
+            try await receive(Data(#"data: {"type":"response.output_text.delta","delta":"你好"}"#.utf8))
+            #expect(await chunks.values == ["你好"])
+            try await receive(Data(#"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"你好"}]}],"usage":{"input_tokens":4,"output_tokens":2}}}"#.utf8))
+            return 320
+        }
+        let output = try await client.generateStreaming(
+            request(.chatGPT, "https://api.openai.com/v1", apiKey: "oauth-fixture")
+        ) { await chunks.append($0) }
+        #expect(output.text == "你好")
+        #expect(output.inputTokens == 4)
+        #expect(output.outputTokens == 2)
+    }
+
+    @Test func chatGPTPlanRejectsAnInterruptedStreamAndSurfacesQuotaErrors() async {
+        for (event, expected) in [
+            (#"data: {"type":"response.output_text.delta","delta":"Partial"}"#, ModelExecutionError.unavailable),
+            (#"data: {"type":"response.failed","response":{"status":"failed","error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#,
+             ModelExecutionError.rateLimited)
+        ] {
+            let client = ModelClient(exchange: { _ in throw TestError.unexpectedRequest }) { _, receive in
+                try await receive(Data(event.utf8))
+                return event.utf8.count
+            }
+            await #expect(throws: expected) {
+                try await client.generate(request(.chatGPT, "https://api.openai.com/v1", apiKey: "oauth-fixture"))
+            }
+        }
+    }
+
+    @Test func chatGPTAuthorizationUsesOpenAIRegistrationAndPKCE() throws {
+        let address = try ChatGPTPlan.authorizeURL(
+            hostID: "urn:uuid:fixture", clientID: nil, redirect: "http://127.0.0.1:8317/auth/callback",
+            state: "new-state", nonce: "new-nonce", verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        )
+        let items = try #require(URLComponents(url: address, resolvingAgainstBaseURL: false)?.queryItems)
+        let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+        #expect(address.host == "auth.openai.com")
+        #expect(query["client_id"] == "dynamic_agent_client")
+        #expect(query["code_challenge"] == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        #expect(query["scope"]?.contains("chatgpt.tokens.use.direct") == true)
+        #expect(query["nonce"] == "new-nonce")
+        #expect(query["state"] == "new-state")
+    }
+
     @Test func anthropicReadsTextAndUsage() async throws {
         let client = ModelClient { outbound in
             #expect(outbound.url?.absoluteString == "https://api.anthropic.com/v1/messages")

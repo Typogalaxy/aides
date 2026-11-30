@@ -4,6 +4,7 @@ public enum ModelProvider: String, Codable, Sendable {
     case stub
     case ollama
     case openAI
+    case chatGPT
     case anthropic
 
     public var isLocal: Bool {

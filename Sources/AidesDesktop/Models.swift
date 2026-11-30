@@ -35,6 +35,7 @@ extension ProviderKind {
         switch self {
         case .ollama: "Ollama (local)"
         case .openAI: "OpenAI API"
+        case .chatGPT: "ChatGPT subscription"
         case .claude: "Claude API"
         case .codex: "Codex CLI"
         case .claudeCode: "Claude Code CLI"

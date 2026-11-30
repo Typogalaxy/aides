@@ -31,12 +31,14 @@ public struct ModelClient: Sendable {
             try await generateOllama(request)
         case .openAI:
             try await generateOpenAI(request)
+        case .chatGPT:
+            try await generateChatGPT(request) { _ in }
         case .anthropic:
             try await generateAnthropic(request)
         }
     }
 
-    /// Delivers visible text chunks for Ollama. Other providers retain their buffered response.
+    /// Delivers visible text chunks for streaming providers.
     public func generateStreaming(
         _ request: ModelRequest, onText: @escaping @Sendable (String) async -> Void
     ) async throws -> ModelOutput {
@@ -45,6 +47,8 @@ public struct ModelClient: Sendable {
         switch request.provider {
         case .ollama:
             return try await generateOllamaStream(request, onText: onText)
+        case .chatGPT:
+            return try await generateChatGPT(request, onText: onText)
         default:
             return try await generate(request)
         }

@@ -5,6 +5,7 @@ import Foundation
 actor JobRunner {
     private let host: Host
     private let store: StateStore<ServerState>
+    private let chatGPT: ChatGPTConnection
     private let client = ModelClient()
     private var nextWatch = Date.distantPast
     private var running: (id: UUID, handle: Task<Void, Never>)?
@@ -46,9 +47,10 @@ actor JobRunner {
         let expires: Date
     }
 
-    init(host: Host, store: StateStore<ServerState>) {
+    init(host: Host, store: StateStore<ServerState>, chatGPT: ChatGPTConnection) {
         self.host = host
         self.store = store
+        self.chatGPT = chatGPT
     }
 
     func start() async {
@@ -204,11 +206,18 @@ actor JobRunner {
         case .mock: .stub
         case .ollama: .ollama
         case .openAI: .openAI
+        case .chatGPT: .chatGPT
         case .claude: .anthropic
         case .codex, .claudeCode: throw ModelExecutionError.invalidConfiguration
         }
         let endpoint = URL(string: model.endpoint) ?? URL(fileURLWithPath: "/")
-        let key = model.kind.needsAPIKey ? try host.apiKey(for: model.id) : nil
+        let key: String?
+        if model.kind == .chatGPT {
+            guard let connectionID = model.connectionID else { throw ModelExecutionError.unauthorized }
+            key = try await chatGPT.accessToken(for: connectionID)
+        } else {
+            key = model.kind.needsAPIKey ? try host.apiKey(for: model.id) : nil
+        }
 
         var system = "You are Aides. Be precise, label assumptions, and never claim an action has happened unless you have evidence."
         var messages = [ModelMessage(role: .user, text: input)]
@@ -312,7 +321,7 @@ actor JobRunner {
             provider: provider, endpoint: endpoint, model: model.model, apiKey: key,
             system: system, messages: messages, maxOutputTokens: codePrompt == nil ? 2_048 : 16_384
         )
-        guard work.kind == .conversation, provider == .ollama, let threadID = work.threadID,
+        guard work.kind == .conversation, provider == .ollama || provider == .chatGPT, let threadID = work.threadID,
               let origin = snapshot.replyMessages[work.id] else {
             return try await client.generate(request)
         }

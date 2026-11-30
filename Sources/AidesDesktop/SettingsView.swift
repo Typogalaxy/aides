@@ -100,7 +100,8 @@ private struct ModelSettingsView: View {
                 Button("Add local model…") { showsModel = true }
             }
             Section("Cloud providers") {
-                ForEach(workspace.state.models.filter { !$0.kind.isLocal }) { model in
+                ChatGPTConnectionSettings(workspace: workspace)
+                ForEach(workspace.state.models.filter { !$0.kind.isLocal && $0.kind != .chatGPT }) { model in
                     modelRow(model)
                 }
             }
@@ -131,6 +132,52 @@ private struct ModelSettingsView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 3)
+    }
+}
+
+private struct ChatGPTConnectionSettings: View {
+    let workspace: Workspace
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ChatGPT subscription").desktopUIFont(.body, weight: .medium)
+            if let account = workspace.state.chatGPTAccount {
+                let count = workspace.state.models.count { $0.kind == .chatGPT }
+                Text("\(account) · \(count) available models")
+                    .desktopUIFont(.caption)
+                    .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack { connectionActions }
+                    VStack(alignment: .leading) { connectionActions }
+                }
+            } else {
+                signInButton("Continue with ChatGPT")
+            }
+            if !workspace.canConnectChatGPTOnThisMac {
+                Text("To sign in, open Aides on the Mac running the server.")
+                    .desktopUIFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var connectionActions: some View {
+        Button("Refresh models") { Task { await workspace.refreshChatGPTModels() } }
+            .disabled(workspace.isWorking)
+        signInButton("Reconnect")
+        Button("Disconnect", role: .destructive) { Task { await workspace.disconnectChatGPT() } }
+            .disabled(workspace.isWorking)
+    }
+
+    private func signInButton(_ title: String) -> some View {
+        Button(title) {
+            Task {
+                if let url = await workspace.startChatGPTSignIn() { openURL(url) }
+            }
+        }
+        .disabled(workspace.isWorking || !workspace.canConnectChatGPTOnThisMac)
     }
 }
 

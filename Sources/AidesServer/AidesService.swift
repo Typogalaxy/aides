@@ -8,6 +8,7 @@ struct AidesService: Sendable {
     let host: Host
     let store: StateStore<ServerState>
     let jobs: JobRunner
+    let chatGPT: ChatGPTConnection
     let computer: ComputerRuns
     let commands: ToolkitCommandJobs
     let feeds: ToolkitFeedMonitor
@@ -16,7 +17,9 @@ struct AidesService: Sendable {
         self.host = host
         let store = try StateStore(directory: host.directory, defaultState: ServerState())
         self.store = store
-        jobs = JobRunner(host: host, store: store)
+        let chatGPT = ChatGPTConnection(host: host, store: store)
+        self.chatGPT = chatGPT
+        jobs = JobRunner(host: host, store: store, chatGPT: chatGPT)
         computer = ComputerRuns(store: store)
         commands = ToolkitCommandJobs(store: store)
         feeds = ToolkitFeedMonitor(store: store)
@@ -310,6 +313,7 @@ struct AidesService: Sendable {
             do { _ = try host.executable(for: input.kind) } catch {
                 throw Abort(.badRequest, reason: error.localizedDescription)
             }
+        case .chatGPT: throw Abort(.badRequest, reason: "Connect ChatGPT in the cloud provider settings.")
         case .mock: break
         }
         if input.kind.needsAPIKey {

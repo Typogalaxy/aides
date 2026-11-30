@@ -18,31 +18,68 @@ extension ModelClient {
             headers: ["Authorization": "Bearer " + (try request.checkedAPIKey())],
             expecting: OpenAIOutput.self
         )
+        return try response.modelOutput(networkBytes: networkBytes)
+    }
 
-        if response.status == "incomplete", response.incompleteDetails?.reason == "max_output_tokens" {
+    func generateChatGPT(
+        _ request: ModelRequest, onText: @escaping @Sendable (String) async -> Void
+    ) async throws -> ModelOutput {
+        guard let token = request.apiKey else { throw ModelExecutionError.unauthorized }
+        var http = URLRequest(url: URL(string: ChatGPTPlan.resource + "/responses")!)
+        http.httpMethod = "POST"
+        http.setValue("Bearer " + (try ChatGPTPlan.bearer(token)), forHTTPHeaderField: "Authorization")
+        http.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        http.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        http.httpBody = try JSONEncoder().encode(OpenAIInput(
+            model: request.model, instructions: request.system, input: request.messages.map(WireMessage.init),
+            maxOutputTokens: nil, stream: true
+        ))
+        let events = OpenAIStream(onText: onText)
+        let bytes = try await exchangeLines(http) { line in try await events.consume(line) }
+        return try await events.result(networkBytes: bytes + (http.httpBody?.count ?? 0))
+    }
+}
+
+private actor OpenAIStream {
+    struct Event: Decodable {
+        let type: String
+        let delta: String?
+        let response: OpenAIOutput?
+        let code: String?
+    }
+
+    let onText: @Sendable (String) async -> Void
+    private var completed: OpenAIOutput?
+
+    init(onText: @escaping @Sendable (String) async -> Void) { self.onText = onText }
+
+    func consume(_ line: Data) async throws {
+        let prefix = Data("data:".utf8)
+        guard line.starts(with: prefix) else { return }
+        let payload = Data(line.dropFirst(prefix.count))
+        if String(decoding: payload, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "[DONE]" { return }
+        let event = try JSONDecoder().decode(Event.self, from: payload)
+        switch event.type {
+        case "response.output_text.delta", "response.refusal.delta":
+            if let delta = event.delta { await onText(delta) }
+        case "response.completed":
+            guard let response = event.response else { throw ModelExecutionError.unexpectedResponse }
+            completed = response
+        case "response.incomplete":
             throw ModelExecutionError.outputLimit
-        }
-        guard response.status == "completed" else { throw ModelExecutionError.rejected }
-
-        let text = response.output
-            .filter { $0.type == "message" && $0.role == "assistant" }
-            .flatMap { $0.content ?? [] }
-            .compactMap { content in
-                switch content.type {
-                case "output_text": content.text
-                case "refusal": content.refusal
-                default: nil
-                }
+        case "error", "response.failed":
+            if event.code == "subscription_sharing_usage_limit_exceeded"
+                || event.response?.error?.code == "subscription_sharing_usage_limit_exceeded" {
+                throw ModelExecutionError.rateLimited
             }
-            .joined(separator: "\n")
+            throw ModelExecutionError.rejected
+        default: break
+        }
+    }
 
-        guard !text.isEmpty else { throw ModelExecutionError.unexpectedResponse }
-        return ModelOutput(
-            text: text,
-            inputTokens: response.usage?.inputTokens,
-            outputTokens: response.usage?.outputTokens,
-            networkBytes: networkBytes
-        )
+    func result(networkBytes: Int) throws -> ModelOutput {
+        guard let completed else { throw ModelExecutionError.unavailable }
+        return try completed.modelOutput(networkBytes: networkBytes)
     }
 }
 
@@ -50,11 +87,12 @@ private struct OpenAIInput: Encodable {
     let model: String
     let instructions: String?
     let input: [WireMessage]
-    let maxOutputTokens: Int
+    let maxOutputTokens: Int?
+    var stream: Bool? = nil
     let store = false
 
     enum CodingKeys: String, CodingKey {
-        case model, instructions, input, store
+        case model, instructions, input, store, stream
         case maxOutputTokens = "max_output_tokens"
     }
 }
@@ -88,11 +126,35 @@ private struct OpenAIOutput: Decodable {
 
     let status: String
     let incompleteDetails: IncompleteDetails?
-    let output: [Item]
+    let output: [Item]?
     let usage: Usage?
+    struct Failure: Decodable { let code: String? }
+    let error: Failure?
 
     enum CodingKeys: String, CodingKey {
-        case status, output, usage
+        case status, output, usage, error
         case incompleteDetails = "incomplete_details"
+    }
+
+    func modelOutput(networkBytes: Int) throws -> ModelOutput {
+        if status == "incomplete", incompleteDetails?.reason == "max_output_tokens" {
+            throw ModelExecutionError.outputLimit
+        }
+        guard status == "completed" else { throw ModelExecutionError.rejected }
+        let text = (output ?? [])
+            .filter { $0.type == "message" && $0.role == "assistant" }
+            .flatMap { $0.content ?? [] }
+            .compactMap { content in
+                switch content.type {
+                case "output_text": content.text
+                case "refusal": content.refusal
+                default: nil
+                }
+            }
+            .joined(separator: "\n")
+        guard !text.isEmpty else { throw ModelExecutionError.unexpectedResponse }
+        return ModelOutput(
+            text: text, inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens, networkBytes: networkBytes
+        )
     }
 }

@@ -75,6 +75,7 @@ func configureRoutes(_ app: Application, service: AidesService) {
         _ = try await service.authenticatedDevice(request)
         return try await json(service.addModel(decode(NewModel.self, request)))
     }
+    registerChatGPTRoutes(app, api: api, service: service)
     api.get("memory") { request in
         _ = try await service.authenticatedDevice(request)
         return try await json(service.memories())

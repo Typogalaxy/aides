@@ -259,6 +259,35 @@ final class Workspace {
         apply(newState)
     }
 
+    var canConnectChatGPTOnThisMac: Bool {
+        isConnected && client?.endpoint.url.host == "127.0.0.1"
+    }
+
+    func startChatGPTSignIn() async -> URL? {
+        var address: URL?
+        await perform {
+            let result: ChatGPTSignIn = try await authenticated().post(["models", "chatgpt", "sign-in"], body: ChatGPTAction())
+            guard result.url.scheme == "https", result.url.host == "auth.openai.com",
+                  result.url.path == "/api/accounts/authorize" else { throw ServerError.invalidResponse }
+            address = result.url
+        }
+        return address
+    }
+
+    func refreshChatGPTModels() async {
+        await perform { try await update(["models", "chatgpt", "refresh"], ChatGPTAction()) }
+    }
+
+    func disconnectChatGPT() async {
+        await perform {
+            let result: ChatGPTSignOut = try await authenticated().delete(["models", "chatgpt"])
+            apply(result.state)
+            if !result.revoked {
+                error = "Signed out on this Mac. OpenAI did not confirm revocation. You can disconnect Aides in ChatGPT Settings."
+            }
+        }
+    }
+
     func createConversation(_ title: String, role: String, projectID: UUID?) async -> UUID? {
         var created: UUID?
         await perform {
@@ -506,6 +535,10 @@ private struct PairRequest: Encodable { let code: String; let name: String }
 private struct InviteResponse: Decodable & Sendable { let code: String }
 private struct ThreadRequest: Encodable { let title: String; let role: String; let projectID: UUID? }
 private struct ArchiveRequest: Encodable { let report: String }
+private struct ChatGPTAction: Encodable {}
+private struct ChatGPTSignIn: Decodable { let url: URL }
+private struct ChatGPTSignOut: Decodable { let state: AppState; let revoked: Bool }
+
 private struct MessageRequest: Encodable {
     let text: String
     let toolkitResourceID: UUID?
