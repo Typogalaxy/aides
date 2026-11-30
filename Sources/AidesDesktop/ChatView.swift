@@ -488,9 +488,16 @@ struct ChatView: View {
 
     private var sendButton: some View {
         Button(action: sendDraft) {
-            Label("Send", systemImage: "arrow.up")
+            Image(systemName: "paperplane.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(canSendDraft ? Color.white : Color.secondary)
+                .frame(width: 32, height: 32)
+                .background(canSendDraft ? Color.aidesAccent : Color.secondary.opacity(0.14), in: .circle)
+                .contentShape(.circle)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Send")
+        .help("Send")
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(!canSendDraft)
     }
