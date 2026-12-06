@@ -19,6 +19,23 @@ service owns its own lifecycle. Closing or updating the desktop app does not
 stop server tasks. After updating the host Mac, restart the background service
 once active work reaches a safe stopping point so it loads the new executable.
 
+## Cloud Models preview
+
+Run `scripts/macos/preview.sh` from a macOS checkout to build and open the
+`Aides Preview` window at Settings → Models → Cloud Providers. Once built,
+reopen it with `open "/private/tmp/aides-cloud-preview/Aides Preview.app"`.
+The temporary bundle has a different application ID and includes no server
+binary or launcher. Its sample connections and models are in memory. Any
+non-secret text of at least four characters serves as a preview key.
+
+In the production app, add or replace a connection in Cloud Providers, then
+enable the desired billing method for each provider. Aides keeps existing
+model selections so a route change can prompt for a new selection. Qwen Token
+Plan uses the documented Singapore endpoint and is restricted to direct,
+interactive conversations. The ordinary Qwen API key uses the international
+Model Studio endpoint. The current MiniMax integration uses the international
+API and the official M Plan text model catalogue.
+
 ## App icon
 
 The editable artwork is `Resources/AppIcon.svg` and the multi-size macOS
@@ -26,23 +43,8 @@ asset is `Resources/AppIcon.icns`. Packaging copies the ICNS into
 `Aides.app/Contents/Resources`. macOS locates it through the
 `CFBundleIconFile` key in the app bundle's `Info.plist`.
 
-## Optional cloud coding tools on the server Mac
-
-Sign in to your installed official tool using its own sign-in flow. If the
-background service is already running, stop it once active jobs are finished.
-Start it from Terminal with the executable paths you want it to use:
-
-```sh
-helper="/Applications/Aides.app/Contents/Resources/aides-service"
-AIDES_CODEX_PATH="$(command -v codex)" \
-  AIDES_CLAUDE_CODE_PATH="$(command -v claude)" "$helper" start
-```
-
-Start with the variable for each tool you use. The server Mac stores these
-paths in its per-user launch agent, so a later restart from the app keeps
-them. To clear a path, stop the service and start it once with that variable
-set to an empty value. Login credentials remain under each official tool's
-control.
+Existing Codex CLI and Claude Code model records are retained for historical
+work. Connect OpenAI or Anthropic directly in Cloud Providers for new work.
 
 ## Connect another Mac privately
 

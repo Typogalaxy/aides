@@ -1,0 +1,62 @@
+#!/bin/bash
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+repo="$(cd "$script_dir/../.." && pwd -P)"
+cd "$repo"
+
+output="${AIDES_PREVIEW_DIR:-/private/tmp/aides-cloud-preview}"
+mkdir -p "$output"
+output="$(cd "$output" && pwd -P)"
+stage="$(mktemp -d "$output/.preview.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+
+# The preview never links the update client or bundles the local server/helper.
+export AIDES_ENABLE_SPARKLE=0
+products="${AIDES_BUILD_PRODUCTS_DIR:-}"
+if [[ -z "$products" ]]; then
+    args=(--scratch-path "${AIDES_PREVIEW_SWIFTPM_DIR:-$repo/.build}" -c debug)
+    swift build "${args[@]}" --product AidesDesktop
+    products="$(swift build "${args[@]}" --show-bin-path)"
+fi
+
+app="$stage/Aides Preview.app"
+contents="$app/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+cat > "$contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleDisplayName</key><string>Aides Preview</string>
+    <key>CFBundleExecutable</key><string>AidesDesktop</string>
+    <key>CFBundleIdentifier</key><string>org.typogalaxy.aides.preview</string>
+    <key>CFBundleName</key><string>Aides Preview</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+install -m 755 "$products/AidesDesktop" "$contents/MacOS/AidesDesktop"
+install -m 644 "$script_dir/Resources/AppIcon.icns" "$contents/Resources/AppIcon.icns"
+ditto "$products/Aides_AidesDesktop.bundle" "$contents/Resources/Aides_AidesDesktop.bundle"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+
+destination="$output/Aides Preview.app"
+if [[ -e "$destination" ]]; then
+    case "$(plutil -extract CFBundleIdentifier raw "$destination/Contents/Info.plist")" in
+        org.typogalaxy.aides.preview) ;;
+        *) printf 'The output path contains another application.\n' >&2; exit 1 ;;
+    esac
+    mv "$destination" "$stage/Previous.app"
+fi
+if ! mv "$app" "$destination"; then
+    if [[ -d "$stage/Previous.app" ]]; then mv "$stage/Previous.app" "$destination"; fi
+    exit 1
+fi
+open "$destination"
+printf '%s\n' "$destination"
