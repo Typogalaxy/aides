@@ -30,6 +30,7 @@ struct AidesDesktopApp: App {
                     await workspace.restore()
                 }
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1230, height: 800)
         .commands {
             CommandMenu(L10n.text("Computer Use")) {

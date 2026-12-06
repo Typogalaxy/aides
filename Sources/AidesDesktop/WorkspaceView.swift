@@ -18,6 +18,7 @@ enum WorkspacePage: String, CaseIterable, Identifiable {
 }
 
 struct WorkspaceView: View {
+    private let windowControlsInset: CGFloat = 39
     @Bindable var workspace: Workspace
     let updates: DesktopUpdates
     @Environment(\.colorScheme) private var colorScheme
@@ -99,26 +100,34 @@ struct WorkspaceView: View {
             let detailWidth = geometry.size.width - 53 - sidebarWidth
             let usesInlineInspector = detailWidth >= 880
             HStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    navigationRail
-                    if hasSidebar {
-                        Divider()
-                        ConversationSidebar(
-                            conversations: workspace.state.threads,
-                            projects: workspace.state.projects,
-                            selection: $conversationID,
-                            newConversation: { showsNewConversation = true }
-                        )
-                        .frame(width: sidebarWidth)
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: windowControlsInset)
+                    HStack(spacing: 0) {
+                        navigationRail
+                        if hasSidebar {
+                            Divider()
+                            ConversationSidebar(
+                                conversations: workspace.state.threads,
+                                projects: workspace.state.projects,
+                                selection: $conversationID,
+                                newConversation: { showsNewConversation = true }
+                            )
+                            .frame(width: sidebarWidth)
+                        }
                     }
                 }
+                .frame(width: 52 + (hasSidebar ? sidebarWidth + 1 : 0))
                 .disabled(workspace.isPreview)
                 .background {
-                    DesktopNavigationMaterial()
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    if hasSidebar {
+                        DesktopNavigationMaterial()
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    } else {
+                        DesktopSurface.content(in: colorScheme)
+                    }
                 }
-                Divider()
+                Divider().padding(.top, hasSidebar ? 0 : windowControlsInset)
                 VStack(spacing: 0) {
                     if let message = workspace.connectionError {
                         HStack(spacing: 8) {
@@ -157,10 +166,20 @@ struct WorkspaceView: View {
                         }
                     }
                 }
+                .padding(.top, hasSidebar ? 0 : windowControlsInset)
                 .scrollContentBackground(.hidden)
                 .background(DesktopSurface.content(in: colorScheme))
             }
+            .overlay(alignment: .topLeading) {
+                if page == .conversations {
+                    sidebarToggle
+                        .padding(.leading, 80)
+                        .padding(.top, 3)
+                        .disabled(workspace.isPreview)
+                }
+            }
         }
+        .ignoresSafeArea(.container, edges: .top)
         .onChange(of: workspace.state.threads.map(\.id), initial: true) { _, ids in
             if let conversationID, ids.contains(conversationID) { return }
             conversationID = workspace.state.threads.first { $0.role == .secretary }?.id ?? ids.first
@@ -186,16 +205,6 @@ struct WorkspaceView: View {
 
     private var navigationRail: some View {
         VStack(spacing: 8) {
-            railButton(
-                showsConversationSidebar ? L10n.text("Hide conversation sidebar") : L10n.text("Show conversation sidebar"),
-                icon: "sidebar.left"
-            ) {
-                showsConversationSidebar.toggle()
-            }
-            .disabled(page != .conversations)
-            .keyboardShortcut("s", modifiers: [.command, .control])
-
-            Divider().padding(.horizontal, 5)
             ForEach(WorkspacePage.allCases.filter { $0 != .settings }) { destination in
                 destinationButton(destination)
             }
@@ -227,6 +236,17 @@ struct WorkspaceView: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 12)
         .frame(width: 52)
+    }
+
+    private var sidebarToggle: some View {
+        railButton(
+            showsConversationSidebar ? L10n.text("Hide conversation sidebar") : L10n.text("Show conversation sidebar"),
+            icon: "sidebar.left"
+        ) {
+            showsConversationSidebar.toggle()
+        }
+        .keyboardShortcut("s", modifiers: [.command, .control])
+        .accessibilityIdentifier("conversation-sidebar-toggle")
     }
 
     private func destinationButton(_ destination: WorkspacePage) -> some View {

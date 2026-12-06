@@ -25,8 +25,8 @@ struct ConversationSidebar: View {
 
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Aides")
-                    .desktopUIFont(.title2, weight: .semibold)
+                Text(L10n.text("Conversations"))
+                    .desktopUIFont(.headline)
                 Spacer()
                 Button(action: toggleSearch) {
                     Image(systemName: isSearching ? "xmark" : "magnifyingglass")
