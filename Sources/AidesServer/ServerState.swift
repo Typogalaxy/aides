@@ -29,6 +29,8 @@ struct ServerState: Codable, Sendable {
     var toolkitMailDrafts: [UUID: ToolkitMailDraft]?
     var toolkitMailRetiredDraftIDs: Set<UUID>?
     var acceptedScheduleSuggestions: [UUID: UUID]?
+    // Legacy connections fall back to per-model key files until their key is replaced.
+    var cloudCredentialIDs: [UUID: UUID]?
 
     mutating func discardChatAttachments(for taskID: UUID) {
         pendingChatAttachments?.removeValue(forKey: taskID)

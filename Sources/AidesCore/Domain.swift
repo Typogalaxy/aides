@@ -122,6 +122,7 @@ public struct WorkItem: Codable, Identifiable, Sendable {
     public let threadID: UUID?
     public let projectID: UUID?
     public let modelID: UUID?
+    public var cloudCredentialRevision: Int?
     public let kind: WorkKind
     public let parentID: UUID?
     public let scheduleID: UUID?
@@ -168,17 +169,20 @@ public struct WorkItem: Codable, Identifiable, Sendable {
 
 public enum ProviderKind: String, Codable, Sendable {
     case ollama, openAI, chatGPT, claude, codex, claudeCode, mock
+    case xAI, gemini, deepSeek, qwen, miniMax
 
     public var isLocal: Bool {
         self == .ollama || self == .mock
     }
 
     public var needsAPIKey: Bool {
-        self == .openAI || self == .claude
+        !isLocal && self != .chatGPT && !isLegacyCLI
     }
 
+    public var isLegacyCLI: Bool { self == .codex || self == .claudeCode }
+
     public var supportsConversation: Bool {
-        self != .codex && self != .claudeCode
+        !isLegacyCLI
     }
 }
 
@@ -246,6 +250,7 @@ public struct AppState: Codable, Sendable {
     public var tasks: [WorkItem] = []
     public var models: [ModelProfile] = []
     public var chatGPTAccount: String?
+    public var cloudConnections: [CloudConnection]?
     public var devices: [PairedDevice] = []
     public var settings = PreferenceSettings()
     public var metrics = UsageMetrics()

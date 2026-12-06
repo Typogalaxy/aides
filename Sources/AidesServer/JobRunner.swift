@@ -143,7 +143,9 @@ actor JobRunner {
                 output = ModelOutput(text: work.instruction, inputTokens: nil, outputTokens: nil)
             } else {
                 let snapshot = await store.snapshot()
-                guard let model = snapshot.app.models.first(where: { $0.id == work.modelID }) else {
+                let interactive = work.kind == .conversation && work.scheduledAt == nil && work.scheduleID == nil
+                guard let model = snapshot.app.models.first(where: { $0.id == work.modelID }),
+                      snapshot.app.canUse(model, interactively: interactive) else {
                     throw StorageError("The pinned model is unavailable.")
                 }
                 if work.kind == .codeProposal {
@@ -181,12 +183,15 @@ actor JobRunner {
             input += "\n\nUser-approved reference facts:\n" + memories.map { $0.key + ": " + $0.value }.joined(separator: "\n")
         }
         let cloudHistory = model.kind.isLocal ? [] : approvedCloudHistory(for: work, in: snapshot)
+        var dispatchState = snapshot
+        let interactive = work.kind == .conversation && work.scheduledAt == nil && work.scheduleID == nil
         if !model.kind.isLocal {
             let reviewedText = (cloudHistory.map(\.text) + [input]).joined(separator: "\n\n")
             try CloudBoundary.validate(reviewedText)
             try await LocalReview.check("Send approved material to \(model.kind.rawValue)", data: reviewedText, in: snapshot)
             try Task.checkCancellation()
             let current = await store.snapshot()
+            dispatchState = current
             let memoriesStillApproved = (work.sharedMemories ?? []).allSatisfy { saved in
                 current.memory.contains { record in
                     record.id == saved.id && record.sensitivity == .cloudAllowed &&
@@ -198,27 +203,47 @@ actor JobRunner {
                 throw StorageError("The approval, shared memory or review policy changed before dispatch.")
             }
         }
-        if let provider = CodingReviewProvider(rawValue: model.kind.rawValue) {
-            return try await CodingReviewClient().generate(.init(
-                provider: provider, executable: host.executable(for: model.kind), model: model.model,
-                approvedInput: input
-            ))
+        guard let activeModel = dispatchState.app.models.first(where: { $0.id == model.id }),
+              dispatchState.app.canUse(activeModel, interactively: interactive) else {
+            throw StorageError("The pinned model is unavailable.")
         }
-        let provider: ModelProvider = switch model.kind {
+        let provider: ModelProvider = switch activeModel.kind {
         case .mock: .stub
         case .ollama: .ollama
         case .openAI: .openAI
         case .chatGPT: .chatGPT
         case .claude: .anthropic
+        case .xAI: .xAI
+        case .gemini: .gemini
+        case .deepSeek: .deepSeek
+        case .qwen: .qwen
+        case .miniMax: .miniMax
         case .codex, .claudeCode: throw ModelExecutionError.invalidConfiguration
         }
-        let endpoint = URL(string: model.endpoint) ?? URL(fileURLWithPath: "/")
+        let connection = dispatchState.app.cloudConnection(for: activeModel)
+        let reviewedConnection = snapshot.app.cloudConnection(for: model)
+        guard reviewedConnection?.credentialRevision == connection?.credentialRevision,
+              work.kind != .conversation || work.cloudCredentialRevision == connection?.credentialRevision else {
+            throw StorageError("The provider credential changed. Send a new message to use the updated connection.")
+        }
+        let endpointString = connection?.method == .chatGPTSubscription ? activeModel.endpoint
+            : connection?.method.endpoint ?? activeModel.endpoint
+        let endpoint = URL(string: endpointString) ?? URL(fileURLWithPath: "/")
         let key: String?
-        if model.kind == .chatGPT {
-            guard let connectionID = model.connectionID else { throw ModelExecutionError.unauthorized }
-            key = try await chatGPT.accessToken(for: connectionID)
+        if activeModel.kind == .chatGPT {
+            guard let connection else { throw ModelExecutionError.unauthorized }
+            key = try await chatGPT.accessToken(for: connection.id)
+            let current = await store.snapshot()
+            guard current.app.models.contains(where: { $0.id == activeModel.id }),
+                  current.app.canUse(activeModel, interactively: interactive),
+                  current.app.cloudConnection(for: activeModel)?.credentialRevision == connection.credentialRevision else {
+                throw StorageError("The pinned model is unavailable.")
+            }
+        } else if activeModel.kind.needsAPIKey {
+            guard let connection else { throw ModelExecutionError.unauthorized }
+            key = try host.apiKey(for: dispatchState.cloudCredentialIDs?[connection.id] ?? activeModel.id)
         } else {
-            key = model.kind.needsAPIKey ? try host.apiKey(for: model.id) : nil
+            key = nil
         }
 
         var system = "You are Aides. Be precise, label assumptions, and never claim an action has happened unless you have evidence."
@@ -320,10 +345,10 @@ actor JobRunner {
             )
         }
         let request = ModelRequest(
-            provider: provider, endpoint: endpoint, model: model.model, apiKey: key,
-            system: system, messages: messages, maxOutputTokens: codePrompt == nil ? 2_048 : 16_384
+            provider: provider, endpoint: endpoint, model: activeModel.model, apiKey: key,
+            system: system, messages: messages, maxOutputTokens: codePrompt == nil ? 2_048 : 16_384, cloudMethod: connection?.method
         )
-        guard work.kind == .conversation, provider == .ollama || provider == .chatGPT, let threadID = work.threadID,
+        guard work.kind == .conversation, let threadID = work.threadID,
               let origin = snapshot.replyMessages[work.id] else {
             return try await client.generate(request)
         }
@@ -349,7 +374,7 @@ actor JobRunner {
         // Only replay turns previously sent to this exact model and credential connection.
         let prior = snapshot.app.tasks.filter {
             $0.threadID == thread.id && $0.kind == .conversation && $0.modelID == work.modelID &&
-                $0.approvedCloud && $0.status == .completed
+                $0.approvedCloud && $0.status == .completed && $0.cloudCredentialRevision == work.cloudCredentialRevision
         }
         let userIDs = Set(prior.compactMap { snapshot.replyMessages[$0.id] })
         let replyIDs = Set(prior.map(\.id))
@@ -460,7 +485,7 @@ actor JobRunner {
                 guard !schedule.paused, let due = schedule.nextRun, due <= now else { continue }
                 state.app.schedules[i].nextRun = schedule.following(now)
                 if state.app.tasks.contains(where: { $0.scheduleID == schedule.id && !$0.status.isTerminal }) { continue }
-                let taskModel = state.app.models.first(where: { $0.id == schedule.modelID })
+                let taskModel = state.app.workerModels.first(where: { $0.id == schedule.modelID })
                 var task = WorkItem(
                     title: schedule.title, threadID: schedule.threadID, projectID: schedule.projectID,
                     modelID: schedule.modelID, kind: schedule.kind, scheduleID: schedule.id, now: now

@@ -42,6 +42,11 @@ extension ProviderKind {
         case .openAI: "OpenAI API"
         case .chatGPT: L10n.text("ChatGPT subscription")
         case .claude: "Claude API"
+        case .xAI: "xAI API"
+        case .gemini: "Gemini API"
+        case .deepSeek: "DeepSeek API"
+        case .qwen: "Qwen"
+        case .miniMax: "MiniMax"
         case .codex: "Codex CLI"
         case .claudeCode: "Claude Code CLI"
         case .mock: L10n.text("Mock (development)")

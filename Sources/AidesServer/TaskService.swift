@@ -144,7 +144,7 @@ extension AidesService {
                 _ = try Self.workScope(thread: threadID, project: task.projectID, in: state)
             }
             let profile = if let modelID = task.modelID {
-                state.app.models.first(where: { $0.id == modelID })
+                state.app.models.first(where: { $0.id == modelID && state.app.canUse($0, interactively: task.kind == .conversation) })
             } else {
                 nil as ModelProfile?
             }
@@ -212,7 +212,7 @@ extension AidesService {
     static func workModel(_ id: UUID?, kind: WorkKind, in state: ServerState) throws -> ModelProfile? {
         if kind == .reminder { return nil }
         guard let modelID = id ?? state.app.settings.defaultModelID,
-              let model = state.app.models.first(where: { $0.id == modelID }) else {
+              let model = state.app.workerModels.first(where: { $0.id == modelID }) else {
             throw Abort(.badRequest, reason: "Configure or select a model for the task.")
         }
         return model
@@ -257,7 +257,7 @@ extension AidesService {
         return try await change { state in
             let scope = try Self.workScope(thread: input.threadID, project: input.projectID, in: state)
             let profiles = try input.modelIDs.map { id in
-                guard let model = state.app.models.first(where: { $0.id == id }) else {
+                guard let model = state.app.workerModels.first(where: { $0.id == id }) else {
                     throw Abort(.badRequest, reason: "One of the review models is unavailable.")
                 }
                 return model
@@ -300,7 +300,7 @@ extension AidesService {
                 child.result.map { "\(child.title)\n\($0.prefix(1_500))" }
             }.joined(separator: "\n\n")
             for (index, child) in completed.enumerated() {
-                guard let profile = state.app.models.first(where: { $0.id == child.modelID }) else {
+                guard let profile = state.app.workerModels.first(where: { $0.id == child.modelID }) else {
                     throw Abort(.conflict, reason: "An original review model is no longer configured.")
                 }
                 var instruction = """

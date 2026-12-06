@@ -80,6 +80,15 @@ struct Host: Sendable {
         return key
     }
 
+    func deleteAPIKey(for id: UUID) throws {
+        let file = directory.appending(path: "credentials/\(id.uuidString)")
+        do {
+            try FileManager.default.removeItem(at: file)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        }
+    }
+
     func executable(for kind: ProviderKind) throws -> URL {
         let variable: String = switch kind {
         case .codex: "AIDES_CODEX_PATH"

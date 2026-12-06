@@ -12,17 +12,32 @@ struct AidesService: Sendable {
     let computer: ComputerRuns
     let commands: ToolkitCommandJobs
     let feeds: ToolkitFeedMonitor
+    let cloudCatalog: @Sendable (CloudConnectionMethod, String) async throws -> [CloudModel]
 
-    init(host: Host) async throws {
+    init(
+        host: Host,
+        chatGPTProvider: ChatGPTConnection.Provider = .init(),
+        cloudCatalog: @escaping @Sendable (CloudConnectionMethod, String) async throws -> [CloudModel] = {
+            try await ModelClient().discoverModels(for: $0, apiKey: $1)
+        }
+    ) async throws {
         self.host = host
+        self.cloudCatalog = cloudCatalog
         let store = try StateStore(directory: host.directory, defaultState: ServerState())
         self.store = store
-        let chatGPT = ChatGPTConnection(host: host, store: store)
+        let chatGPT = ChatGPTConnection(host: host, store: store, provider: chatGPTProvider)
         self.chatGPT = chatGPT
         jobs = JobRunner(host: host, store: store, chatGPT: chatGPT)
         computer = ComputerRuns(store: store)
         commands = ToolkitCommandJobs(store: store)
         feeds = ToolkitFeedMonitor(store: store)
+        if await store.snapshot().app.cloudConnections == nil {
+            let chatGPTID = await chatGPT.migrationID()
+            try await store.update { state in
+                state.app.migrateCloudConnections(chatGPTID: chatGPTID)
+                state.revise()
+            }
+        }
         let snapshot = await store.snapshot()
         let recoveringTasks = snapshot.app.tasks.contains { work in
             work.status == .running || (work.kind == .retiredMail && !work.status.isTerminal)
@@ -166,7 +181,7 @@ struct AidesService: Sendable {
             guard let index = state.app.threads.firstIndex(where: { $0.id == threadID && $0.archivedAt == nil }) else {
                 throw Abort(.notFound)
             }
-            guard state.app.models.contains(where: { $0.id == modelID && $0.kind.supportsConversation }) else {
+            guard state.app.models.contains(where: { $0.id == modelID && state.app.canUse($0, interactively: true) }) else {
                 throw Abort(.badRequest, reason: "Choose an available conversation model.")
             }
             state.app.threads[index].modelID = modelID
@@ -207,7 +222,7 @@ struct AidesService: Sendable {
                 guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
                 // Older desktop clients send no model ID. Their requests may only use the local automation model.
                 let selectedID = input.modelID ?? state.app.settings.defaultModelID
-                guard let model = state.app.models.first(where: { $0.id == selectedID && $0.kind.supportsConversation }),
+                guard let model = state.app.models.first(where: { $0.id == selectedID && state.app.canUse($0, interactively: true) }),
                       input.modelID != nil || model.kind.isLocal else {
                     throw Abort(.badRequest, reason: "Choose a conversation model before sending.")
                 }
@@ -252,6 +267,7 @@ struct AidesService: Sendable {
                     threadID: id, projectID: state.app.threads[index].projectID, modelID: model.id,
                     kind: .conversation, approvedCloud: !model.kind.isLocal && input.approveCloud == true
                 )
+                task.cloudCredentialRevision = state.app.cloudConnection(for: model)?.credentialRevision
                 task.computerObservationID = input.computerObservation == nil ? nil : message.id
                 task.toolkitGrant = toolkitGrant
                 task.toolkitMailGrant = mailGrant
@@ -316,42 +332,19 @@ struct AidesService: Sendable {
     func addModel(_ input: NewModel) async throws -> AppState {
         let name = try Self.required(input.name, max: 80)
         let model = try Self.required(input.model, max: 200)
-        let apiKey = input.apiKey?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let endpoint = switch input.kind {
-        case .ollama: input.endpoint.isEmpty ? "http://127.0.0.1:11434" : input.endpoint
-        case .openAI: input.endpoint.isEmpty ? "https://api.openai.com/v1" : input.endpoint
-        case .claude: input.endpoint.isEmpty ? "https://api.anthropic.com/v1" : input.endpoint
-        default: input.endpoint
+        guard input.kind.isLocal else {
+            throw Abort(.badRequest, reason: "Add cloud connections in Cloud Providers.")
         }
-        switch input.kind {
-        case .ollama, .openAI, .claude:
+        let endpoint = input.kind == .ollama && input.endpoint.isEmpty ? "http://127.0.0.1:11434" : input.endpoint
+        if input.kind == .ollama {
             guard let address = URL(string: endpoint), address.user == nil, address.password == nil,
-                  address.query == nil, address.fragment == nil, let domain = address.host?.lowercased() else {
-                throw Abort(.badRequest, reason: "Invalid model endpoint.")
-            }
-            let allowed = switch input.kind {
-            case .ollama: ["http", "https"].contains(address.scheme ?? "") && ["127.0.0.1", "::1", "[::1]", "localhost"].contains(domain)
-            case .openAI: address.scheme == "https" && domain == "api.openai.com"
-            default: address.scheme == "https" && domain == "api.anthropic.com"
-            }
-            guard allowed else { throw Abort(.badRequest, reason: "The endpoint is outside this provider’s allowed addresses.") }
-        case .codex, .claudeCode:
-            do { _ = try host.executable(for: input.kind) } catch {
-                throw Abort(.badRequest, reason: error.localizedDescription)
-            }
-        case .chatGPT: throw Abort(.badRequest, reason: "Connect ChatGPT in the cloud provider settings.")
-        case .mock: break
-        }
-        if input.kind.needsAPIKey {
-            guard let apiKey, !apiKey.isEmpty, apiKey.utf8.count <= 1_024,
-                  !apiKey.contains(where: { $0.isNewline }) else {
-                throw Abort(.badRequest, reason: "Enter the provider’s API key.")
+                  address.query == nil, address.fragment == nil, let domain = address.host?.lowercased(),
+                  ["http", "https"].contains(address.scheme ?? ""),
+                  ["127.0.0.1", "::1", "[::1]", "localhost"].contains(domain) else {
+                throw Abort(.badRequest, reason: "The endpoint is outside this provider’s allowed addresses.")
             }
         }
-        let profile = ModelProfile(name: name, kind: input.kind, endpoint: endpoint, model: model, hasCredential: input.kind.needsAPIKey)
-        if profile.hasCredential, let apiKey {
-            try host.saveAPIKey(apiKey, for: profile.id)
-        }
+        let profile = ModelProfile(name: name, kind: input.kind, endpoint: endpoint, model: model)
         return try await change { state in
             state.app.models.append(profile)
             if input.kind.isLocal && state.app.settings.defaultModelID == nil {

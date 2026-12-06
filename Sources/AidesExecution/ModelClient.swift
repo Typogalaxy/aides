@@ -35,6 +35,10 @@ public struct ModelClient: Sendable {
             try await generateChatGPT(request) { _ in }
         case .anthropic:
             try await generateAnthropic(request)
+        case .qwen:
+            try await generateCompatibleChat(request, onText: { _ in })
+        case .xAI, .gemini, .deepSeek, .miniMax:
+            try await generateCompatibleChat(request)
         }
     }
 
@@ -49,6 +53,8 @@ public struct ModelClient: Sendable {
             return try await generateOllamaStream(request, onText: onText)
         case .chatGPT:
             return try await generateChatGPT(request, onText: onText)
+        case .qwen, .xAI, .gemini, .deepSeek, .miniMax:
+            return try await generateCompatibleChat(request, onText: onText)
         default:
             return try await generate(request)
         }

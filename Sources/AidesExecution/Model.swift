@@ -1,3 +1,4 @@
+import AidesCore
 import Foundation
 
 public enum ModelProvider: String, Codable, Sendable {
@@ -6,6 +7,7 @@ public enum ModelProvider: String, Codable, Sendable {
     case openAI
     case chatGPT
     case anthropic
+    case xAI, gemini, deepSeek, qwen, miniMax
 
     public var isLocal: Bool {
         self == .stub || self == .ollama
@@ -41,6 +43,7 @@ public struct ModelRequest: Sendable {
     public let system: String?
     public let messages: [ModelMessage]
     public let maxOutputTokens: Int
+    public let cloudMethod: CloudConnectionMethod?
 
     public init(
         provider: ModelProvider,
@@ -49,7 +52,8 @@ public struct ModelRequest: Sendable {
         apiKey: String? = nil,
         system: String? = nil,
         messages: [ModelMessage],
-        maxOutputTokens: Int = 2_048
+        maxOutputTokens: Int = 2_048,
+        cloudMethod: CloudConnectionMethod? = nil
     ) {
         self.provider = provider
         self.endpoint = endpoint
@@ -58,6 +62,7 @@ public struct ModelRequest: Sendable {
         self.system = system
         self.messages = messages
         self.maxOutputTokens = maxOutputTokens
+        self.cloudMethod = cloudMethod
     }
 
     func validate() throws {
@@ -65,6 +70,9 @@ public struct ModelRequest: Sendable {
               model.utf8.count <= 256,
               !messages.isEmpty,
               (1...131_072).contains(maxOutputTokens) else {
+            throw ModelExecutionError.invalidConfiguration
+        }
+        if let cloudMethod, cloudMethod.executionProvider != provider {
             throw ModelExecutionError.invalidConfiguration
         }
 
@@ -94,13 +102,8 @@ public struct ModelRequest: Sendable {
     }
 
     func checkedAPIKey() throws -> String {
-        guard let apiKey,
-              !apiKey.isEmpty,
-              apiKey.utf8.count <= 4_096,
-              apiKey.utf8.allSatisfy({ (33...126).contains($0) }) else {
-            throw ModelExecutionError.invalidConfiguration
-        }
-        return apiKey
+        guard let apiKey else { throw ModelExecutionError.invalidConfiguration }
+        return try CloudCredential.checked(apiKey, for: cloudMethod)
     }
 }
 
