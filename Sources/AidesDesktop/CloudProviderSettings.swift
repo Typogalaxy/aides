@@ -523,7 +523,9 @@ private struct CloudProviderLogo: View {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
+                    .scaleEffect(provider == .openAI ? 1.8 : 1)
                     .frame(width: provider == .xAI ? 22 : 18, height: 17)
+                    .clipped()
             } else {
                 Text(monogram)
                     .font(.system(size: 11, weight: .bold, design: .rounded))
