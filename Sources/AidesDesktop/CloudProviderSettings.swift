@@ -363,17 +363,17 @@ struct CloudProviderModal: View {
                             Spacer(minLength: 0)
                             if provider == item {
                                 Image(systemName: "checkmark").imageScale(.small)
-                                    .foregroundStyle(Color.aidesAccent)
+                                    .foregroundStyle(Color.accentColor)
                             }
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(provider == item ? Color.aidesAccent.opacity(0.12) : .primary.opacity(0.04),
+                        .background(provider == item ? Color.accentColor.opacity(0.12) : .primary.opacity(0.04),
                                     in: .rect(cornerRadius: 8))
                         .overlay {
                             RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(provider == item ? Color.aidesAccent.opacity(0.58) : .primary.opacity(0.08))
+                                .strokeBorder(provider == item ? Color.accentColor.opacity(0.58) : .primary.opacity(0.08))
                         }
                         .contentShape(Rectangle())
                     }

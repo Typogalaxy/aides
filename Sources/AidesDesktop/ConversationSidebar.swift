@@ -51,7 +51,7 @@ struct ConversationSidebar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(Color.aidesAccent.opacity(0.11), in: .rect(cornerRadius: 8))
+                    .background(Color.accentColor.opacity(0.11), in: .rect(cornerRadius: 8))
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -196,7 +196,7 @@ struct ConversationSidebar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
-                .background(selected ? Color.aidesAccent : .clear, in: .rect(cornerRadius: 7))
+                .background(selected ? Color.accentColor : .clear, in: .rect(cornerRadius: 7))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

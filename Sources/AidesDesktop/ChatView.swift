@@ -512,7 +512,7 @@ struct ChatView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(canSendDraft ? Color.white : Color.secondary)
                 .frame(width: 32, height: 32)
-                .background(canSendDraft ? Color.aidesAccent : Color.secondary.opacity(0.14), in: .circle)
+                .background(canSendDraft ? Color.accentColor : Color.secondary.opacity(0.14), in: .circle)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)

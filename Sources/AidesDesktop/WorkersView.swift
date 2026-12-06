@@ -188,7 +188,7 @@ struct TaskStatusView: View {
         case .completed: .green
         case .failed: .red
         case .waitingApproval, .waiting: .orange
-        case .running: .aidesAccent
+        case .running: .accentColor
         default: .secondary
         }
     }

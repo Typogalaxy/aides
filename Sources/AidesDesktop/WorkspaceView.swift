@@ -1,10 +1,6 @@
 import AidesCore
 import SwiftUI
 
-extension Color {
-    static let aidesAccent = Color(red: 0.25, green: 0.47, blue: 0.66)
-}
-
 enum WorkspacePage: String, CaseIterable, Identifiable {
     case conversations, projects, workers, activity, settings
 
@@ -16,7 +12,7 @@ enum WorkspacePage: String, CaseIterable, Identifiable {
         case .projects: "folder"
         case .workers: "gearshape.2"
         case .activity: "chart.bar.xaxis"
-        case .settings: "slider.horizontal.3"
+        case .settings: "gearshape"
         }
     }
 }
@@ -69,7 +65,6 @@ struct WorkspaceView: View {
                 }
             }
         }
-        .tint(.aidesAccent)
         .alert("Aides", isPresented: Binding(
             get: { cloudDialog == nil && workspace.error != nil },
             set: { if !$0 { workspace.error = nil } }
@@ -228,14 +223,6 @@ struct WorkspaceView: View {
 
             destinationButton(.settings)
 
-            let isConnected = workspace.connectionError == nil
-            let status = isConnected ? L10n.text("Server connected") : L10n.text("Reconnecting")
-            Circle()
-                .fill(isConnected ? Color.green : Color.orange)
-                .frame(width: 7, height: 7)
-                .frame(width: 34, height: 26)
-                .help(status)
-                .accessibilityLabel(status)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 12)
@@ -274,7 +261,7 @@ struct WorkspaceView: View {
                 .desktopUIFont(.title3, weight: .medium)
                 .foregroundStyle(highlighted ? Color.white : Color.primary)
                 .frame(width: 36, height: 35)
-                .background(highlighted ? Color.aidesAccent : .clear, in: .rect(cornerRadius: 9))
+                .background(highlighted ? Color.accentColor : .clear, in: .rect(cornerRadius: 9))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -348,7 +335,7 @@ struct ConnectionView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Image(systemName: "point.3.connected.trianglepath.dotted")
                         .font(.system(size: 36, weight: .medium))
-                        .foregroundStyle(Color.aidesAccent)
+                        .foregroundStyle(Color.accentColor)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(L10n.text("Connect to Aides")).desktopUIFont(.largeTitle, weight: .semibold)
                         Text(L10n.text("Pair this Mac with the server that holds your conversations and projects."))
