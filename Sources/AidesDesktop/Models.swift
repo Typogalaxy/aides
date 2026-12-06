@@ -62,3 +62,10 @@ extension ProviderKind {
         }
     }
 }
+
+extension AppState {
+    func billingLabel(for model: ModelProfile) -> String {
+        guard let connection = cloudConnection(for: model) else { return model.kindLabel }
+        return "\(connection.method.provider.displayLabel) · \(connection.method.displayLabel)"
+    }
+}

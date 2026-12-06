@@ -110,7 +110,7 @@ struct ProjectsView: View {
                         .disabled(workspace.isWorking)
                     } actions: {
                         Button(L10n.text("Propose code changes…")) { proposalProject = project }
-                            .disabled(workspace.state.models.isEmpty)
+                            .disabled(workspace.state.workerModels.isEmpty)
                     }
                 }
                 Divider()

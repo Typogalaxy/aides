@@ -32,7 +32,7 @@ struct NewCodeProposalSheet: View {
             TextField(L10n.text("Relative paths, one per line"), text: $paths, axis: .vertical).lineLimit(3...6)
             Picker(L10n.text("Model"), selection: $selection) {
                 Text(L10n.text("Choose a model")).tag(UUID?.none)
-                ForEach(workspace.state.models) { model in
+                ForEach(workspace.state.workerModels) { model in
                     Text(model.name).tag(Optional(model.id))
                 }
             }
@@ -56,7 +56,7 @@ struct NewCodeProposalSheet: View {
             .disabled(title.trimmed.isEmpty || instruction.trimmed.isEmpty || !validPaths || selection == nil || workspace.isWorking)
         }
         .onAppear {
-            if selection == nil, workspace.state.models.contains(where: { $0.id == inheritedModelID }) {
+            if selection == nil, workspace.state.workerModels.contains(where: { $0.id == inheritedModelID }) {
                 selection = inheritedModelID
             }
         }

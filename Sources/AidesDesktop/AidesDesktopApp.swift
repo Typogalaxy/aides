@@ -5,7 +5,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 
 @main
 struct AidesDesktopApp: App {
-    @ViewState private var workspace = Workspace()
+    @ViewState private var workspace = Workspace(preview: CloudPreviewData.isPreview)
     @ViewState private var updates = DesktopUpdates()
     @AppStorage("aides.appearance") private var appearance = DesktopAppearance.system
     @AppStorage(DesktopTypography.uiKey) private var uiSize = DesktopTypography.defaultUISize
@@ -17,14 +17,15 @@ struct AidesDesktopApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(CloudPreviewData.isPreview ? "Aides Preview" : "Aides") {
             WorkspaceView(workspace: workspace, updates: updates)
                 .font(typography.uiFont(.body))
                 .environment(\.desktopTypography, typography)
                 .environment(\.locale, L10n.locale)
                 .preferredColorScheme(appearance.colorScheme)
-                .frame(minWidth: 820, minHeight: 550)
+                .frame(minWidth: CloudPreviewData.isPreview ? 540 : 820, minHeight: 550)
                 .task {
+                    guard !workspace.isPreview else { return }
                     updates.start()
                     await workspace.restore()
                 }
@@ -41,7 +42,7 @@ struct AidesDesktopApp: App {
                 .disabled(workspace.computerRelay.activeLocalRun == nil)
             }
             CommandGroup(after: .appInfo) {
-                if updates.isAvailable {
+                if !workspace.isPreview && updates.isAvailable {
                     Button(L10n.text("Check for Updates…")) { updates.check() }
                 }
             }

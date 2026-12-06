@@ -1,0 +1,561 @@
+import AidesCore
+import AppKit
+import SwiftUI
+
+extension CloudProvider {
+    var displayLabel: String { name }
+}
+
+extension CloudConnectionMethod {
+    var displayLabel: String {
+        switch self {
+        case .chatGPTSubscription: L10n.text("ChatGPT Subscription")
+        case .geminiKey: L10n.text("Gemini API key")
+        case .qwenTokenPlan: L10n.text("Qwen Token Plan")
+        case .miniMaxMPlan: L10n.text("MiniMax M Plan")
+        default: L10n.text("API Key")
+        }
+    }
+
+    fileprivate var addLabel: String {
+        switch self {
+        case .chatGPTSubscription: L10n.text("Sign in with ChatGPT")
+        case .qwenTokenPlan: L10n.text("Add Token Plan Key")
+        case .miniMaxMPlan: L10n.text("Add M Plan Key")
+        default: L10n.text("Add API Key")
+        }
+    }
+
+    fileprivate var keyLabel: String {
+        switch self {
+        case .qwenTokenPlan: L10n.text("Token Plan Key")
+        case .miniMaxMPlan: L10n.text("M Plan Key")
+        default: L10n.text("API Key")
+        }
+    }
+
+    fileprivate var connectionNote: String {
+        switch self {
+        case .chatGPTSubscription:
+            L10n.text("Eligible requests can use your ChatGPT plan or credits balance.")
+        case .qwenTokenPlan:
+            L10n.text("Use this plan for eligible interactive requests only. Scheduled tasks and unattended Workers are unavailable.")
+        case .miniMaxMPlan:
+            L10n.text("Use the subscription key for your MiniMax M Plan.")
+        default:
+            L10n.text("Usage is billed by the provider to the account associated with this key.")
+        }
+    }
+}
+
+enum CloudProviderDialog: Identifiable, Equatable {
+    case add
+    case replace(CloudConnectionMethod)
+
+    var id: String {
+        switch self {
+        case .add: "add"
+        case .replace(let method): method.rawValue
+        }
+    }
+
+    var replacing: Bool {
+        if case .replace = self { return true }
+        return false
+    }
+}
+
+struct CloudProviderSettings: View {
+    let workspace: Workspace
+    @Binding var dialog: CloudProviderDialog?
+    @ViewState private var removal: CloudConnection?
+
+    private var connections: [CloudConnection] { workspace.state.cloudConnections ?? [] }
+    private var legacyModels: [ModelProfile] {
+        workspace.state.models.filter { $0.kind == .codex || $0.kind == .claudeCode }
+    }
+
+    var body: some View {
+        Section {
+            if let error = workspace.cloudError, dialog == nil {
+                CloudInlineError(message: error)
+            }
+            if connections.isEmpty {
+                Text(L10n.text("Add a cloud provider to make its models available for conversations."))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(CloudProvider.allCases, id: \.self) { provider in
+                let methods = CloudConnectionMethod.allCases.compactMap { method in
+                    connections.first { $0.method == method && method.provider == provider }
+                }
+                if !methods.isEmpty {
+                    providerGroup(provider, connections: methods)
+                }
+            }
+            if !legacyModels.isEmpty {
+                legacyConnections
+            }
+        } header: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(L10n.text("Cloud Providers")).desktopUIFont(.headline)
+                Spacer(minLength: 8)
+                Button {
+                    workspace.cloudError = nil
+                    dialog = .add
+                } label: {
+                    Label(L10n.text("Add Models"), systemImage: "plus")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("cloud-add-models")
+            }
+        }
+        .confirmationDialog(
+            L10n.text("Remove cloud connection?"),
+            isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+            titleVisibility: .visible,
+            presenting: removal
+        ) { connection in
+            Button(L10n.text("Remove connection"), role: .destructive) {
+                Task { _ = await workspace.removeCloudConnection(connection.id) }
+            }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        } message: { connection in
+            Text(L10n.text("Remove \(connection.method.displayLabel) for \(connection.method.provider.displayLabel)? Existing conversations are kept."))
+        }
+    }
+
+    private func providerGroup(_ provider: CloudProvider, connections: [CloudConnection]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 9) {
+                CloudProviderLogo(provider: provider)
+                Text(provider.displayLabel).desktopUIFont(.body, weight: .semibold)
+            }
+            .accessibilityAddTraits(.isHeader)
+            ForEach(connections) { connection in
+                Divider()
+                connectionRow(connection)
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func connectionRow(_ connection: CloudConnection) -> some View {
+        let method = connection.method
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                connectionDetail(connection)
+                Spacer(minLength: 10)
+                connectionActions(connection)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                connectionDetail(connection)
+                connectionActions(connection)
+            }
+        }
+        .accessibilityIdentifier("cloud-connection-\(method.rawValue)")
+    }
+
+    private func connectionDetail(_ connection: CloudConnection) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(connection.method.displayLabel).desktopUIFont(.callout, weight: .medium)
+            if let account = connection.account, !account.isEmpty {
+                Text(account).textSelection(.enabled)
+            }
+            let count = connection.modelCount
+            Text(count == 1 ? L10n.text("1 available model") : L10n.text("\(count) available models"))
+        }
+        .desktopUIFont(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func connectionActions(_ connection: CloudConnection) -> some View {
+        let method = connection.method
+        return HStack(spacing: 10) {
+            if connection.isEnabled {
+                Label(L10n.text("Enabled"), systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.primary)
+                    .desktopUIFont(.caption, weight: .medium)
+                    .accessibilityIdentifier("cloud-enabled-\(method.rawValue)")
+            } else {
+                Button(L10n.text("Enable")) {
+                    Task { _ = await workspace.enableCloudConnection(connection.id) }
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("cloud-enable-\(method.rawValue)")
+            }
+            Menu {
+                if method == .chatGPTSubscription {
+                    Button(L10n.text("Sign in again")) { openReplacement(for: method) }
+                    if !workspace.isPreview {
+                        Button(L10n.text("Refresh models")) { Task { await workspace.refreshChatGPTModels() } }
+                        Link(L10n.text("Manage usage"), destination: ChatGPTLinks.usage)
+                    }
+                } else {
+                    Button(L10n.text("Replace key")) { openReplacement(for: method) }
+                }
+                Divider()
+                Button(L10n.text("Remove connection"), role: .destructive) { removal = connection }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.system(size: 17))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel(L10n.text("Manage \(method.displayLabel)"))
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .disabled(workspace.isWorking)
+    }
+
+    private func openReplacement(for method: CloudConnectionMethod) {
+        workspace.cloudError = nil
+        dialog = .replace(method)
+    }
+
+    private var legacyConnections: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(L10n.text("Legacy CLI connections")).desktopUIFont(.body, weight: .semibold)
+            Text(L10n.text("Existing history is still available. To run new requests, add and enable a direct model connection for OpenAI or Anthropic."))
+                .foregroundStyle(.secondary)
+            ForEach(legacyModels) { model in
+                Text("\(model.name) · \(model.kindLabel)")
+            }
+        }
+        .desktopUIFont(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 6)
+    }
+}
+
+struct CloudProviderModal: View {
+    let workspace: Workspace
+    let dialog: CloudProviderDialog
+    let dismiss: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
+    @ViewState private var provider: CloudProvider?
+    @ViewState private var method: CloudConnectionMethod?
+    @ViewState private var key = ""
+    @ViewState private var signInStarted = false
+
+    init(workspace: Workspace, dialog: CloudProviderDialog, dismiss: @escaping () -> Void) {
+        self.workspace = workspace
+        self.dialog = dialog
+        self.dismiss = dismiss
+        if case .replace(let method) = dialog {
+            _provider = ViewState(initialValue: method.provider)
+            _method = ViewState(initialValue: method)
+        }
+    }
+
+    private var title: String {
+        guard dialog.replacing, let method else { return L10n.text("Add Models") }
+        return method == .chatGPTSubscription ? L10n.text("Sign in again") : L10n.text("Replace key")
+    }
+
+    private var connections: [CloudConnection] { workspace.state.cloudConnections ?? [] }
+    private var subscription: CloudConnection? { connections.first { $0.method == .chatGPTSubscription } }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let cardWidth = max(1, min(575, geometry.size.width - 36))
+            let initialChooserHeight: CGFloat = cardWidth < 476 ? 405 : 365
+            let preferredHeight: CGFloat = dialog.replacing ? 340 : (provider == nil ? initialChooserHeight : 515)
+            ZStack {
+                Color.gray.opacity(colorScheme == .dark ? 0.27 : 0.24)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: close)
+                    .accessibilityHidden(true)
+
+                VStack(spacing: 0) {
+                    header
+                    Divider()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            if dialog.replacing, let provider {
+                                HStack(spacing: 9) {
+                                    CloudProviderLogo(provider: provider)
+                                    Text(provider.displayLabel).desktopUIFont(.headline)
+                                }
+                            } else {
+                                providerPicker
+                            }
+                            if let provider {
+                                methodPicker(for: provider)
+                            }
+                            if let method {
+                                connectionForm(for: method)
+                            }
+                            if let error = workspace.cloudError {
+                                CloudInlineError(message: error)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    Divider()
+                    footer
+                }
+                .frame(width: cardWidth)
+                .frame(height: max(1, min(preferredHeight, geometry.size.height - 36)))
+                .background(colorScheme == .dark ? Color(nsColor: .windowBackgroundColor) : .white,
+                            in: .rect(cornerRadius: 16))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.1))
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: .black.opacity(0.23), radius: 24, y: 9)
+                .accessibilityIdentifier("cloud-provider-modal")
+            }
+        }
+        .onExitCommand(perform: close)
+        .onChange(of: subscription?.id) { _, id in
+            if signInStarted, id != nil, !dialog.replacing { close() }
+        }
+        .onChange(of: subscription?.credentialRevision) { _, revision in
+            if signInStarted, revision != nil { close() }
+        }
+        .onChange(of: workspace.cloudError) { _, error in
+            if error != nil { signInStarted = false }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).desktopUIFont(.title2, weight: .semibold)
+                if !dialog.replacing {
+                    Text(L10n.text("Choose a provider and how you want to connect."))
+                        .desktopUIFont(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 12)
+            Button(action: close) {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 20))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.text("Close"))
+            .disabled(workspace.isWorking)
+        }
+        .padding(20)
+    }
+
+    private var providerPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.text("Provider")).desktopUIFont(.headline)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(CloudProvider.allCases, id: \.self) { item in
+                    Button {
+                        selectProvider(item)
+                    } label: {
+                        HStack(spacing: 8) {
+                            CloudProviderLogo(provider: item)
+                            Text(item.displayLabel)
+                                .desktopUIFont(.callout, weight: .medium)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            if provider == item {
+                                Image(systemName: "checkmark").imageScale(.small)
+                                    .foregroundStyle(Color.aidesAccent)
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(provider == item ? Color.aidesAccent.opacity(0.12) : .primary.opacity(0.04),
+                                    in: .rect(cornerRadius: 8))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(provider == item ? Color.aidesAccent.opacity(0.58) : .primary.opacity(0.08))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(provider == item ? .isSelected : [])
+                    .accessibilityIdentifier("cloud-provider-\(item.displayLabel)")
+                    .disabled(workspace.isWorking)
+                }
+            }
+        }
+    }
+
+    private func methodPicker(for provider: CloudProvider) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(L10n.text("Connection method")).desktopUIFont(.headline)
+            if dialog.replacing, let method {
+                Text(method.displayLabel).foregroundStyle(.secondary)
+            } else {
+                Menu {
+                    ForEach(CloudConnectionMethod.allCases.filter { $0.provider == provider }, id: \.self) { option in
+                        let added = isAdded(option)
+                        Button(added ? L10n.text("\(option.displayLabel) · Added") : option.displayLabel) {
+                            selectMethod(option)
+                        }
+                        .disabled(added)
+                        .accessibilityIdentifier("cloud-method-\(option.rawValue)")
+                    }
+                } label: {
+                    Text(method?.displayLabel ?? L10n.text("Choose a connection method"))
+                }
+                .accessibilityIdentifier("cloud-connection-method")
+                .disabled(workspace.isWorking)
+                if !CloudConnectionMethod.allCases.contains(where: { $0.provider == provider && !isAdded($0) }) {
+                    Text(L10n.text("All connection methods for this provider are already added."))
+                        .desktopUIFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func connectionForm(for method: CloudConnectionMethod) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if method != .chatGPTSubscription {
+                Text(method.keyLabel).desktopUIFont(.headline)
+                SecureField(method.keyLabel, text: $key)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("cloud-api-key")
+                    .disabled(workspace.isWorking)
+            }
+            Text(method.connectionNote)
+                .desktopUIFont(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if method == .chatGPTSubscription {
+                if signInStarted {
+                    Text(L10n.text("Finish signing in in your browser. Aides will return to the provider list when sign-in succeeds."))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if !workspace.canConnectChatGPTOnThisMac && !workspace.isPreview {
+                    Text(L10n.text("To sign in, open Aides on the Mac running the server."))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 9) {
+            if workspace.isWorking { ProgressView().controlSize(.small) }
+            Spacer(minLength: 0)
+            Button(L10n.text("Cancel"), action: close)
+                .keyboardShortcut(.cancelAction)
+                .disabled(workspace.isWorking)
+            if let method {
+                Button(dialog.replacing && method != .chatGPTSubscription ? L10n.text("Replace key") : method.addLabel) {
+                    Task { await submit(method) }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(workspace.isWorking || (!dialog.replacing && isAdded(method)) || (method == .chatGPTSubscription
+                    ? !workspace.canConnectChatGPTOnThisMac && !workspace.isPreview
+                    : key.trimmed.isEmpty))
+                .accessibilityIdentifier("cloud-submit-credential")
+            }
+        }
+        .padding(16)
+    }
+
+    private func isAdded(_ method: CloudConnectionMethod) -> Bool {
+        connections.contains { $0.method == method }
+    }
+
+    private func selectProvider(_ item: CloudProvider) {
+        guard item != provider else { return }
+        provider = item
+        let choices = CloudConnectionMethod.allCases.filter { $0.provider == item }
+        selectMethod(choices.count == 1 && !isAdded(choices[0]) ? choices[0] : nil)
+    }
+
+    private func selectMethod(_ item: CloudConnectionMethod?) {
+        method = item
+        key = ""
+        signInStarted = false
+        workspace.cloudError = nil
+    }
+
+    private func close() {
+        guard !workspace.isWorking else { return }
+        dismiss()
+    }
+
+    private func submit(_ method: CloudConnectionMethod) async {
+        if method == .chatGPTSubscription {
+            if workspace.isPreview {
+                if await workspace.completePreviewChatGPTSignIn(replacing: dialog.replacing) { close() }
+            } else if let url = await workspace.startChatGPTSignIn(replacing: dialog.replacing) {
+                signInStarted = true
+                openURL(url)
+            }
+        } else if await workspace.saveCloudKey(method: method, key: key.trimmed, replacing: dialog.replacing) {
+            close()
+        }
+    }
+}
+
+private struct CloudInlineError: View {
+    let message: String
+
+    var body: some View {
+        Label(L10n.error(message), systemImage: "exclamationmark.circle")
+            .desktopUIFont(.callout)
+            .foregroundStyle(.red)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct CloudProviderLogo: View {
+    let provider: CloudProvider
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6).fill(.white)
+            RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(0.09))
+            if let image = Self.images[provider] {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: provider == .xAI ? 22 : 18, height: 17)
+            } else {
+                Text(monogram)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color(red: 0.22, green: 0.24, blue: 0.31))
+            }
+        }
+        .frame(width: 27, height: 27)
+        .accessibilityHidden(true)
+    }
+
+    private var monogram: String {
+        switch provider {
+        case .openAI: "O"
+        case .xAI: "x"
+        case .anthropic: "A"
+        case .google: "G"
+        case .deepSeek: "D"
+        case .qwen: "Q"
+        case .miniMax: "M"
+        }
+    }
+
+    @MainActor private static let images: [CloudProvider: NSImage] = {
+        let packaged = Bundle.main.url(forResource: "Aides_AidesDesktop", withExtension: "bundle")
+            .flatMap(Bundle.init(url:))
+        let resources = packaged ?? Bundle.module
+        return Dictionary(uniqueKeysWithValues: CloudProvider.allCases.compactMap { provider in
+            let fileName = "provider-\(provider.displayLabel.lowercased())"
+            let ext = provider == .xAI ? "svg" : "png"
+            guard let file = resources.url(forResource: fileName, withExtension: ext),
+                  let image = NSImage(contentsOf: file) else { return nil }
+            return (provider, image)
+        })
+    }()
+}

@@ -48,7 +48,7 @@ struct ChatView: View {
     }
 
     private var availableModels: [ModelProfile] {
-        workspace.state.models.filter { $0.kind.supportsConversation }
+        workspace.state.conversationModels
     }
 
     private var selectedModel: ModelProfile? {
@@ -84,6 +84,16 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             } else {
+                if conversation.modelID != nil && selectedModel == nil {
+                    Label(L10n.text("The selected model is unavailable. Choose another model before sending."),
+                          systemImage: "exclamationmark.circle")
+                        .desktopUIFont(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, DesktopSurface.pageInset)
+                        .padding(.top, 8)
+                }
                 composer
             }
         }
@@ -191,10 +201,10 @@ struct ChatView: View {
             if let id = conversation.projectID,
                let project = workspace.state.projects.first(where: { $0.id == id }), project.directory != nil {
                 Button(L10n.text("Propose code…")) { proposalProject = project }
-                    .disabled(workspace.state.models.isEmpty)
+                    .disabled(workspace.state.workerModels.isEmpty)
             }
             Button(L10n.text("Review task…")) { showsReview = true }
-                .disabled(workspace.state.models.count < 2)
+                .disabled(workspace.state.workerModels.count < 2)
             Button {
                 showsTask = true
             } label: {
@@ -446,18 +456,18 @@ struct ChatView: View {
             if compact {
                 Label(title, systemImage: "cpu").labelStyle(.iconOnly)
             } else {
-                Text(title).lineLimit(1)
+                Text(title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 218)
             }
         }
-        .fixedSize()
-        .help(selectedModel.map { "\($0.name) · \($0.kindLabel)" } ?? L10n.text("Choose a model before sending"))
+        .fixedSize(horizontal: compact, vertical: true)
+        .help(selectedModel.map { "\($0.name) · \(workspace.state.billingLabel(for: $0))" } ?? L10n.text("Choose a model before sending"))
         .accessibilityLabel(L10n.text("Conversation model"))
-        .accessibilityValue(selectedModel.map { L10n.text("\($0.name), \($0.kindLabel)") } ?? L10n.text("Not selected"))
+        .accessibilityValue(selectedModel.map { L10n.text("\($0.name), \(workspace.state.billingLabel(for: $0))") } ?? L10n.text("Not selected"))
         .disabled(workspace.isWorking)
     }
 
     private var cloudModelChoices: some View {
-        let groups = Dictionary(grouping: availableModels.filter { !$0.kind.isLocal }, by: \.kindLabel)
+        let groups = Dictionary(grouping: availableModels.filter { !$0.kind.isLocal }, by: { workspace.state.billingLabel(for: $0) })
         return ForEach(groups.keys.sorted(), id: \.self) { label in
             modelChoices(label, models: groups[label] ?? [])
         }

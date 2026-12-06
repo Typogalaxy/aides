@@ -110,7 +110,7 @@ struct WorkersView: View {
 
     private var reviewButton: some View {
         Button(L10n.text("Review task…")) { showsReview = true }
-            .disabled(workspace.state.models.count < 2)
+            .disabled(workspace.state.workerModels.count < 2)
     }
 
     private var taskButton: some View {
@@ -329,7 +329,7 @@ struct NewTaskSheet: View {
     @ViewState private var localPath = ""
 
     private var model: ModelProfile? {
-        workspace.state.models.first { $0.id == (modelID ?? inheritedModelID ?? workspace.state.settings.defaultModelID) }
+        workspace.state.workerModels.first { $0.id == (modelID ?? inheritedModelID ?? workspace.state.settings.defaultModelID) }
     }
 
     private var usesCloud: Bool { model?.kind.isLocal == false }
@@ -404,8 +404,13 @@ struct NewTaskSheet: View {
             TextField(L10n.text("Title"), text: $title)
             TextField(L10n.text("Instructions"), text: $instruction, axis: .vertical)
                 .lineLimit(3...6)
-            ModelPicker(models: workspace.state.models, selection: $modelID,
+            ModelPicker(models: workspace.state.workerModels, selection: $modelID,
                         fallbackLabel: inheritedModelID == nil ? L10n.text("Server default") : L10n.text("Use conversation model"))
+            if inheritedModelID != nil && model == nil {
+                Text(L10n.text("Choose a different model for this Worker. The conversation model cannot run background tasks."))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if model?.kind.isLocal == true {
                 if !workspace.fileRelay.manifest.grants.isEmpty {
                     ToolkitFolderPicker(
@@ -484,7 +489,7 @@ struct NewTaskSheet: View {
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
-            .disabled(title.trimmed.isEmpty || workspace.isWorking || !localInputIsValid)
+            .disabled(title.trimmed.isEmpty || workspace.isWorking || !localInputIsValid || model == nil)
         }
         .task {
             if let catalog: ToolkitLocalCatalog = try? await workspace.toolkitGet(["local", "actions"]) {
@@ -544,7 +549,7 @@ struct NewScheduleSheet: View {
                 }
             }
             if kind == "analysis" {
-                ModelPicker(models: workspace.state.models, selection: $modelID)
+                ModelPicker(models: workspace.state.workerModels, selection: $modelID)
             }
         } actions: {
             Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)

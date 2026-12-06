@@ -7,6 +7,18 @@ struct SettingsView: View {
 
     @Binding var pane: SettingsPane
     @Binding var toolkitPane: ToolkitPane
+    @Binding var cloudDialog: CloudProviderDialog?
+
+    init(
+        workspace: Workspace, updates: DesktopUpdates, pane: Binding<SettingsPane>,
+        toolkitPane: Binding<ToolkitPane>, cloudDialog: Binding<CloudProviderDialog?> = .constant(nil)
+    ) {
+        self.workspace = workspace
+        self.updates = updates
+        self._pane = pane
+        self._toolkitPane = toolkitPane
+        self._cloudDialog = cloudDialog
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -21,9 +33,10 @@ struct SettingsView: View {
                 sectionPicker.pickerStyle(.menu)
             }
             .padding(16)
+            .disabled(workspace.isPreview)
 
             switch pane {
-            case .models: ModelSettingsView(workspace: workspace)
+            case .models: ModelSettingsView(workspace: workspace, cloudDialog: $cloudDialog)
             case .memory: MemorySettingsView(workspace: workspace)
             case .devices: DeviceSettingsView(workspace: workspace)
             case .toolkit: ToolkitSettingsView(workspace: workspace, pane: $toolkitPane)
@@ -52,6 +65,7 @@ enum SettingsPane: String, CaseIterable {
 
 private struct ModelSettingsView: View {
     let workspace: Workspace
+    @Binding var cloudDialog: CloudProviderDialog?
 
     @ViewState private var selection: UUID?
     @ViewState private var preference = ""
@@ -63,17 +77,13 @@ private struct ModelSettingsView: View {
 
     var body: some View {
         Form {
+            CloudProviderSettings(workspace: workspace, dialog: $cloudDialog)
             Section(L10n.text("Local models")) {
                 ForEach(workspace.state.models.filter { $0.kind.isLocal }) { model in
                     modelRow(model)
                 }
                 Button(L10n.text("Add local model…")) { showsModel = true }
-            }
-            Section(L10n.text("Cloud providers")) {
-                ChatGPTConnectionSettings(workspace: workspace)
-                ForEach(workspace.state.models.filter { !$0.kind.isLocal && $0.kind != .chatGPT }) { model in
-                    modelRow(model)
-                }
+                    .disabled(workspace.isPreview)
             }
             Section(L10n.text("Background settings")) {
                 Picker(L10n.text("Local automation model"), selection: $selection) {
@@ -105,6 +115,7 @@ private struct ModelSettingsView: View {
                     preference == loadedPreference && selection == loadedModelID && reviewModelID == loadedReviewModelID
                 ))
             }
+            .disabled(workspace.isPreview)
         }
         .formStyle(.grouped)
         .onChange(of: workspace.state.settings.preference, initial: true) { _, value in
@@ -130,71 +141,9 @@ private struct ModelSettingsView: View {
             Text("\(model.kindLabel) · \(model.model)")
                 .desktopUIFont(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 3)
-    }
-}
-
-private struct ChatGPTConnectionSettings: View {
-    let workspace: Workspace
-    @Environment(\.openURL) private var openURL
-    @AppStorage("aides.chatGPTPlanWelcomeShown") private var welcomeShown = false
-    @ViewState private var showsWelcome = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L10n.text("ChatGPT subscription")).desktopUIFont(.body, weight: .medium)
-            if let account = workspace.state.chatGPTAccount {
-                let count = workspace.state.models.count { $0.kind == .chatGPT }
-                Text(L10n.text("\(account) · \(count) available models"))
-                    .desktopUIFont(.caption)
-                    .foregroundStyle(.secondary)
-                ViewThatFits(in: .horizontal) {
-                    HStack { connectionActions }
-                    VStack(alignment: .leading) { connectionActions }
-                }
-            } else {
-                Text(L10n.text("Eligible requests can use your ChatGPT plan or credits balance."))
-                    .desktopUIFont(.caption)
-                    .foregroundStyle(.secondary)
-                signInButton(L10n.text("Continue with ChatGPT"))
-            }
-            if !workspace.canConnectChatGPTOnThisMac {
-                Text(L10n.text("To sign in, open Aides on the Mac running the server."))
-                    .desktopUIFont(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .onChange(of: workspace.state.chatGPTAccount) { _, account in
-            guard account != nil, !welcomeShown else { return }
-            welcomeShown = true
-            showsWelcome = true
-        }
-        .alert(L10n.text("You’re using your ChatGPT plan"), isPresented: $showsWelcome) {
-            Button(L10n.text("Got it"), role: .cancel) {}
-            Button(L10n.text("Manage usage")) { openURL(ChatGPTLinks.usage) }
-        } message: {
-            Text(L10n.text("Eligible requests use your ChatGPT plan when you select one of its models. You can manage usage in ChatGPT settings."))
-        }
-    }
-
-    @ViewBuilder
-    private var connectionActions: some View {
-        Button(L10n.text("Refresh models")) { Task { await workspace.refreshChatGPTModels() } }
-            .disabled(workspace.isWorking)
-        Link(L10n.text("Manage usage"), destination: ChatGPTLinks.usage)
-        signInButton(L10n.text("Reconnect"))
-        Button(L10n.text("Disconnect"), role: .destructive) { Task { await workspace.disconnectChatGPT() } }
-            .disabled(workspace.isWorking)
-    }
-
-    private func signInButton(_ title: String) -> some View {
-        Button(title) {
-            Task {
-                if let url = await workspace.startChatGPTSignIn() { openURL(url) }
-            }
-        }
-        .disabled(workspace.isWorking || !workspace.canConnectChatGPTOnThisMac)
     }
 }
 

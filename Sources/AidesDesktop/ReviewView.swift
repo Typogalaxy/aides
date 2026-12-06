@@ -18,7 +18,7 @@ struct NewReviewSheet: View {
             TextField(L10n.text("Task instructions"), text: $instruction, axis: .vertical)
                 .lineLimit(3...7)
             Section(L10n.text("Select two to four models")) {
-                ForEach(workspace.state.models) { model in
+                ForEach(workspace.state.workerModels) { model in
                     Toggle(isOn: Binding(
                         get: { modelIDs.contains(model.id) },
                         set: { selected in
@@ -44,7 +44,7 @@ struct NewReviewSheet: View {
             Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
             Button(L10n.text("Start review")) {
                 Task {
-                    let selected = workspace.state.models.filter { modelIDs.contains($0.id) }.map(\.id)
+                    let selected = workspace.state.workerModels.filter { modelIDs.contains($0.id) }.map(\.id)
                     if let id = await workspace.createReview(ReviewRequest(
                         title: title.trimmed, instruction: instruction.trimmed, modelIDs: selected,
                         threadID: threadID, projectID: projectID

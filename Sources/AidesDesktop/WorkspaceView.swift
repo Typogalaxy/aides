@@ -25,7 +25,7 @@ struct WorkspaceView: View {
     @Bindable var workspace: Workspace
     let updates: DesktopUpdates
 
-    @ViewState private var page = WorkspacePage.conversations
+    @ViewState private var page: WorkspacePage
     @ViewState private var settingsPane = SettingsPane.models
     @ViewState private var toolkitPane = ToolkitPane.files
     @ViewState private var conversationID: UUID?
@@ -35,6 +35,13 @@ struct WorkspaceView: View {
     @ViewState private var draftAttachments: [UUID: [ChatFileAttachment]] = [:]
     @ViewState private var showsNewConversation = false
     @ViewState private var showsConversationSidebar = true
+    @ViewState private var cloudDialog: CloudProviderDialog?
+
+    init(workspace: Workspace, updates: DesktopUpdates) {
+        self.workspace = workspace
+        self.updates = updates
+        _page = ViewState(initialValue: workspace.isPreview ? .settings : .conversations)
+    }
 
     var body: some View {
         Group {
@@ -51,9 +58,19 @@ struct WorkspaceView: View {
                     }
             }
         }
+        .disabled(cloudDialog != nil)
+        .allowsHitTesting(cloudDialog == nil)
+        .accessibilityHidden(cloudDialog != nil)
+        .overlay {
+            if let cloudDialog {
+                CloudProviderModal(workspace: workspace, dialog: cloudDialog) {
+                    self.cloudDialog = nil
+                }
+            }
+        }
         .tint(.aidesAccent)
         .alert("Aides", isPresented: Binding(
-            get: { workspace.error != nil },
+            get: { cloudDialog == nil && workspace.error != nil },
             set: { if !$0 { workspace.error = nil } }
         )) {
             Button(L10n.text("OK")) { workspace.error = nil }
@@ -86,7 +103,7 @@ struct WorkspaceView: View {
             let detailWidth = geometry.size.width - 53 - sidebarWidth
             let usesInlineInspector = detailWidth >= 880
             HStack(spacing: 0) {
-                navigationRail
+                navigationRail.disabled(workspace.isPreview)
                 Divider()
                 if hasSidebar {
                     ConversationSidebar(
@@ -273,7 +290,8 @@ struct WorkspaceView: View {
         case .activity:
             ActivityView(state: workspace.state)
         case .settings:
-            SettingsView(workspace: workspace, updates: updates, pane: $settingsPane, toolkitPane: $toolkitPane)
+            SettingsView(workspace: workspace, updates: updates, pane: $settingsPane,
+                         toolkitPane: $toolkitPane, cloudDialog: $cloudDialog)
         }
     }
 
