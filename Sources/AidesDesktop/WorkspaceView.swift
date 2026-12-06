@@ -24,6 +24,7 @@ enum WorkspacePage: String, CaseIterable, Identifiable {
 struct WorkspaceView: View {
     @Bindable var workspace: Workspace
     let updates: DesktopUpdates
+    @Environment(\.colorScheme) private var colorScheme
 
     @ViewState private var page: WorkspacePage
     @ViewState private var settingsPane = SettingsPane.models
@@ -103,18 +104,26 @@ struct WorkspaceView: View {
             let detailWidth = geometry.size.width - 53 - sidebarWidth
             let usesInlineInspector = detailWidth >= 880
             HStack(spacing: 0) {
-                navigationRail.disabled(workspace.isPreview)
-                Divider()
-                if hasSidebar {
-                    ConversationSidebar(
-                        conversations: workspace.state.threads,
-                        projects: workspace.state.projects,
-                        selection: $conversationID,
-                        newConversation: { showsNewConversation = true }
-                    )
-                    .frame(width: sidebarWidth)
-                    Divider()
+                HStack(spacing: 0) {
+                    navigationRail
+                    if hasSidebar {
+                        Divider()
+                        ConversationSidebar(
+                            conversations: workspace.state.threads,
+                            projects: workspace.state.projects,
+                            selection: $conversationID,
+                            newConversation: { showsNewConversation = true }
+                        )
+                        .frame(width: sidebarWidth)
+                    }
                 }
+                .disabled(workspace.isPreview)
+                .background {
+                    DesktopNavigationMaterial()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                Divider()
                 VStack(spacing: 0) {
                     if let message = workspace.connectionError {
                         HStack(spacing: 8) {
@@ -145,15 +154,16 @@ struct WorkspaceView: View {
                                     .onTapGesture { inspectorTaskID = nil }
                                     .accessibilityHidden(true)
                                 workerInspector(inspectorTask)
-                                    .frame(width: min(390, detailWidth - 24))
+                                    .frame(width: min(390, max(0, detailWidth - 24)))
                                     .frame(maxHeight: .infinity)
-                                    .background(Color(nsColor: .windowBackgroundColor))
+                                    .background(DesktopSurface.content(in: colorScheme))
                                     .shadow(radius: 10)
                             }
                         }
                     }
                 }
-                .background(Color(nsColor: .windowBackgroundColor))
+                .scrollContentBackground(.hidden)
+                .background(DesktopSurface.content(in: colorScheme))
             }
         }
         .onChange(of: workspace.state.threads.map(\.id), initial: true) { _, ids in
@@ -230,7 +240,6 @@ struct WorkspaceView: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 12)
         .frame(width: 52)
-        .background(Color(nsColor: .controlBackgroundColor))
     }
 
     private func destinationButton(_ destination: WorkspacePage) -> some View {
@@ -263,9 +272,9 @@ struct WorkspaceView: View {
         Button(action: action) {
             Image(systemName: icon)
                 .desktopUIFont(.title3, weight: .medium)
-                .foregroundStyle(highlighted ? Color.aidesAccent : Color.secondary)
+                .foregroundStyle(highlighted ? Color.white : Color.primary)
                 .frame(width: 36, height: 35)
-                .background(highlighted ? Color.aidesAccent.opacity(0.15) : .clear, in: .rect(cornerRadius: 9))
+                .background(highlighted ? Color.aidesAccent : .clear, in: .rect(cornerRadius: 9))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

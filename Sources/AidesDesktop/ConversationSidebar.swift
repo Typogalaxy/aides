@@ -55,7 +55,7 @@ struct ConversationSidebar: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Color.aidesAccent)
+            .foregroundStyle(.primary)
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
@@ -134,7 +134,6 @@ struct ConversationSidebar: View {
                 .padding(.bottom, 14)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func toggleSearch() {
@@ -192,11 +191,12 @@ struct ConversationSidebar: View {
         } label: {
             Label(chatTitle(conversation), systemImage: icon ?? conversation.icon)
                 .desktopUIFont(.body, weight: selected ? .medium : .regular)
+                .foregroundStyle(selected ? Color.white : Color.primary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
-                .background(selected ? Color.aidesAccent.opacity(0.15) : .clear, in: .rect(cornerRadius: 7))
+                .background(selected ? Color.aidesAccent : .clear, in: .rect(cornerRadius: 7))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

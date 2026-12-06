@@ -41,7 +41,7 @@ struct WorkersView: View {
                     }
                 }
             }
-            .padding(20)
+            .padding(DesktopSurface.pageInset)
             Divider()
             Picker(L10n.text("Worker filter"), selection: $filter) {
                 ForEach(WorkerFilter.allCases, id: \.self) { filter in
@@ -51,7 +51,8 @@ struct WorkersView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(maxWidth: 380)
-            .padding(15)
+            .padding(.horizontal, DesktopSurface.pageInset)
+            .padding(.vertical, 14)
             if filter == .schedules {
                 schedules
             } else if shownTasks.isEmpty {
@@ -210,6 +211,7 @@ struct WorkerInspector: View {
     let workspace: Workspace
     let task: WorkItem
     let close: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -223,7 +225,7 @@ struct WorkerInspector: View {
                 .help(L10n.text("Close inspector"))
                 .accessibilityLabel(L10n.text("Close inspector"))
             }
-            .padding(16)
+            .padding(DesktopSurface.pageInset)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -283,11 +285,11 @@ struct WorkerInspector: View {
                             .disabled(workspace.isWorking)
                     }
                 }
-                .padding(16)
+                .padding(DesktopSurface.pageInset)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .background(.bar)
+        .background(DesktopSurface.content(in: colorScheme))
     }
 }
 

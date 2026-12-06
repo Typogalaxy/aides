@@ -23,7 +23,7 @@ struct ProjectsView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
-            .padding(20)
+            .padding(DesktopSurface.pageInset)
             Divider()
             if workspace.state.projects.isEmpty {
                 ContentUnavailableView(L10n.text("No projects"), systemImage: "folder", description: Text(L10n.text("Create a project to keep related work together.")))
@@ -61,7 +61,7 @@ struct ProjectsView: View {
                                 Label(L10n.text("Choose project"), systemImage: "folder")
                             }
                             .fixedSize()
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, DesktopSurface.pageInset)
                             .padding(.vertical, 10)
                             Divider()
                             selectedProject
@@ -146,7 +146,7 @@ struct ProjectsView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(24)
+            .padding(DesktopSurface.pageInset)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
