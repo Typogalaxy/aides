@@ -68,6 +68,7 @@ struct WorkspaceView: View {
                 .disabled(cloudDialog != nil)
                 .allowsHitTesting(cloudDialog == nil)
                 .accessibilityHidden(cloudDialog != nil)
+                .ignoresSafeArea(.container, edges: .top)
             }
         }
         .overlay {
@@ -75,6 +76,7 @@ struct WorkspaceView: View {
                 CloudProviderModal(workspace: workspace, dialog: cloudDialog) {
                     self.cloudDialog = nil
                 }
+                .ignoresSafeArea(.container, edges: .top)
             }
         }
         .alert("Aides", isPresented: Binding(
