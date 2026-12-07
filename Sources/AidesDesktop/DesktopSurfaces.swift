@@ -3,6 +3,7 @@ import SwiftUI
 
 enum DesktopSurface {
     static let pageInset: CGFloat = 20
+    static var selection: Color { Color.accentColor.opacity(0.25) }
 
     static func content(in scheme: ColorScheme) -> Color {
         switch scheme {

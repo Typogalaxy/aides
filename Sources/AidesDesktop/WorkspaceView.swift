@@ -257,7 +257,7 @@ struct WorkspaceView: View {
 
     private var sidebarToggle: some View {
         railButton(
-            showsConversationSidebar ? L10n.text("Hide conversation sidebar") : L10n.text("Show conversation sidebar"),
+            L10n.text("Toggle sidebar"),
             icon: "sidebar.left"
         ) {
             showsConversationSidebar.toggle()
@@ -296,9 +296,9 @@ struct WorkspaceView: View {
         Button(action: action) {
             Image(systemName: icon)
                 .desktopUIFont(.title3, weight: .medium)
-                .foregroundStyle(highlighted ? DesktopSurface.accentLabel(in: colorScheme) : Color.primary)
+                .foregroundStyle(.primary)
                 .frame(width: 36, height: 35)
-                .background(highlighted ? Color.accentColor : .clear, in: .rect(cornerRadius: 9))
+                .background(highlighted ? DesktopSurface.selection : .clear, in: .rect(cornerRadius: 9))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
