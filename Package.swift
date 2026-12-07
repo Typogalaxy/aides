@@ -1,8 +1,10 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import Foundation
 import PackageDescription
 
 let enableSparkle = ProcessInfo.processInfo.environment["AIDES_ENABLE_SPARKLE"] == "1"
+// The opt-out is for non-inference development tests only. Distribution always requires MLX.
+let enableMLX = ProcessInfo.processInfo.environment["AIDES_ENABLE_MLX"] != "0"
 
 var dependencies: [Package.Dependency] = [
     .package(url: "https://github.com/vapor/vapor.git", exact: "4.115.1"),
@@ -10,6 +12,21 @@ var dependencies: [Package.Dependency] = [
 ]
 
 var desktopDependencies: [Target.Dependency] = ["AidesCore"]
+var executionDependencies: [Target.Dependency] = ["AidesCore"]
+if enableMLX {
+    dependencies += [
+        .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.32.3"),
+        .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.32.3"),
+        .package(url: "https://github.com/huggingface/swift-transformers.git", exact: "1.3.0")
+    ]
+    executionDependencies += [
+        .product(name: "MLX", package: "mlx-swift"),
+        .product(name: "MLXLLM", package: "mlx-swift-lm"),
+        .product(name: "MLXVLM", package: "mlx-swift-lm"),
+        .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+        .product(name: "Tokenizers", package: "swift-transformers")
+    ]
+}
 if enableSparkle {
     dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.9.1"))
     desktopDependencies.append(.product(name: "Sparkle", package: "Sparkle"))
@@ -25,7 +42,7 @@ let package = Package(
     dependencies: dependencies,
     targets: [
         .target(name: "AidesCore"),
-        .target(name: "AidesExecution", dependencies: ["AidesCore"]),
+        .target(name: "AidesExecution", dependencies: executionDependencies),
         .executableTarget(
             name: "AidesServer",
             dependencies: [

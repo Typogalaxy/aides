@@ -1,0 +1,430 @@
+import Foundation
+
+#if canImport(MLX)
+import CoreImage
+import Metal
+import MLX
+import MLXLLM
+import MLXLMCommon
+import MLXVLM
+import Tokenizers
+#endif
+
+/// The server supplies a verified, local snapshot. The runtime never resolves or downloads a repository.
+public struct MLXModelLocation: Sendable {
+    public let modelID: String
+    public let directory: URL
+    public let supportsImages: Bool
+    public let weightBytes: Int64
+    public let contextLength: Int
+    public let keepLoaded: Bool
+
+    public init(modelID: String, directory: URL, supportsImages: Bool, weightBytes: Int64,
+                contextLength: Int, keepLoaded: Bool) {
+        self.modelID = modelID
+        self.directory = directory
+        self.supportsImages = supportsImages
+        self.weightBytes = weightBytes
+        self.contextLength = contextLength
+        self.keepLoaded = keepLoaded
+    }
+}
+
+public enum MLXRuntimeError: LocalizedError, Sendable {
+    case unavailable
+    case noMetalDevice
+    case missingMetalLibrary
+    case missingModel
+    case insufficientMemory
+    case queueFull
+    case modelInUse
+
+    public var errorDescription: String? {
+        switch self {
+        case .unavailable: "MLX inference is unavailable in this App Server build."
+        case .noMetalDevice: "This Mac does not expose a Metal GPU to App Server."
+        case .missingMetalLibrary: "The MLX Metal library is missing or unreadable. Reinstall Aides."
+        case .missingModel: "The verified MLX model could not be opened. Download it again."
+        case .insufficientMemory: "The model and its context exceed the available MLX memory budget."
+        case .queueFull: "The local inference queue is full. Try again later."
+        case .modelInUse: "This MLX model is running or queued. Try again when it is idle."
+        }
+    }
+}
+
+public actor MLXRuntime {
+    public static let shared = MLXRuntime()
+
+    public init() {}
+
+    #if canImport(MLX)
+    private enum Residency {
+        case fromRequest
+        case configured(String?)
+    }
+
+    private struct Loaded {
+        let directory: URL
+        let container: ModelContainer
+        let weightBytes: Int64
+        var lastUse: ContinuousClock.Instant
+        var keepLoaded: Bool
+    }
+
+    private struct Waiter {
+        let id: UUID
+        let modelID: String
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private static let gib: Int64 = 1_073_741_824
+    private static let idleTime: Duration = .seconds(120)
+    private var loaded: [String: Loaded] = [:]
+    private var idleTasks: [String: Task<Void, Never>] = [:]
+    private var activeModel: String?
+    private var queue: [Waiter] = []
+    private var residency = Residency.fromRequest
+    private var memoryBudget: Int64?
+    #endif
+
+    public nonisolated static func verifyMetal() throws {
+        #if canImport(MLX)
+        _ = try metalDevice()
+        let sum = Device.withDefaultDevice(.gpu) {
+            MLXArray([1, 2, 3]).sum().item(Int.self)
+        }
+        guard sum == 6 else { throw MLXRuntimeError.missingMetalLibrary }
+        #else
+        throw MLXRuntimeError.unavailable
+        #endif
+    }
+
+    public func hasLoaded(modelID: String) -> Bool {
+        #if canImport(MLX)
+        loaded[modelID] != nil
+        #else
+        false
+        #endif
+    }
+
+    public func retainOnlyResidentModel(modelID: String?) {
+        #if canImport(MLX)
+        residency = .configured(modelID)
+        for id in Array(loaded.keys) {
+            loaded[id]?.keepLoaded = id == modelID
+            scheduleIdleUnload(id)
+        }
+        #endif
+    }
+
+    public func unload(modelID: String) throws {
+        #if canImport(MLX)
+        guard activeModel != modelID, !queue.contains(where: { $0.modelID == modelID }) else {
+            throw MLXRuntimeError.modelInUse
+        }
+        discard(modelID)
+        #endif
+    }
+
+    public func warm(_ location: MLXModelLocation) async throws {
+        #if canImport(MLX)
+        guard shouldKeep(location) else { return }
+        try await acquire(location.modelID)
+        defer { finish(location.modelID) }
+        try Task.checkCancellation()
+        guard shouldKeep(location) else { return }
+        _ = try await container(for: location)
+        #else
+        throw MLXRuntimeError.unavailable
+        #endif
+    }
+
+    public func generate(
+        _ request: ModelRequest, local: MLXModelLocation,
+        onText: @escaping @Sendable (String) async -> Void
+    ) async throws -> ModelOutput {
+        #if canImport(MLX)
+        guard local.supportsImages || !request.messages.contains(where: { $0.images?.isEmpty == false }) else {
+            throw ModelExecutionError.invalidConfiguration
+        }
+        try await acquire(local.modelID)
+        defer { finish(local.modelID) }
+        try Task.checkCancellation()
+        let model = try await container(for: local)
+        return try await model.perform { context in
+            try Task.checkCancellation()
+            var messages: [Chat.Message] = []
+            if let system = request.system { messages.append(.system(system)) }
+            for message in request.messages {
+                let images = try (message.images ?? []).map { data -> UserInput.Image in
+                    guard let image = CIImage(data: data), !image.extent.isEmpty else {
+                        throw ModelExecutionError.invalidConfiguration
+                    }
+                    return .ciImage(image)
+                }
+                messages.append(message.role == .user
+                    ? .user(message.text, images: images)
+                    : .assistant(message.text))
+            }
+            let input = try await context.processor.prepare(input: UserInput(chat: messages))
+            try Task.checkCancellation()
+            let promptTokens = input.text.tokens.size
+            let remaining = local.contextLength - promptTokens
+            guard remaining > 0 else { throw ModelExecutionError.inputLimit }
+            let parameters = GenerateParameters(maxTokens: min(request.maxOutputTokens, remaining))
+            let iterator = try TokenIterator(input: input, model: context.model, parameters: parameters)
+            let (events, worker) = generateTask(
+                promptTokenCount: promptTokens, modelConfiguration: context.configuration,
+                tokenizer: context.tokenizer, iterator: iterator
+            )
+            return try await withTaskCancellationHandler {
+                var text = ""
+                var outputBytes = 0
+                var completion: GenerateCompletionInfo?
+                var responseError: ModelExecutionError?
+                for await event in events {
+                    if Task.isCancelled { break }
+                    switch event {
+                    case .chunk(let chunk):
+                        outputBytes += chunk.utf8.count
+                        if outputBytes > 1_048_576 {
+                            worker.cancel()
+                            responseError = .outputLimit
+                            continue
+                        }
+                        text += chunk
+                        await onText(chunk)
+                    case .info(let info):
+                        completion = info
+                    case .toolCall, .rejectedToolCall:
+                        // Aides owns tool dispatch and only consumes model text here.
+                        break
+                    }
+                }
+                await worker.value
+                try Task.checkCancellation()
+                if let responseError { throw responseError }
+                guard let completion, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw ModelExecutionError.unexpectedResponse
+                }
+                if case .cancelled = completion.stopReason { throw ModelExecutionError.unexpectedResponse }
+                return ModelOutput(text: text, inputTokens: promptTokens, outputTokens: completion.generationTokenCount)
+            } onCancel: {
+                worker.cancel()
+            }
+        }
+        #else
+        throw MLXRuntimeError.unavailable
+        #endif
+    }
+
+    #if canImport(MLX)
+    private nonisolated static func metalDevice() throws -> any MTLDevice {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw MLXRuntimeError.noMetalDevice }
+        guard let executable = Bundle.main.executableURL else { throw MLXRuntimeError.missingMetalLibrary }
+        let library = executable.resolvingSymlinksInPath().deletingLastPathComponent().appending(path: "mlx.metallib")
+        do {
+            _ = try device.makeLibrary(URL: library)
+        } catch {
+            throw MLXRuntimeError.missingMetalLibrary
+        }
+        return device
+    }
+
+    private func shouldKeep(_ location: MLXModelLocation) -> Bool {
+        switch residency {
+        case .fromRequest: location.keepLoaded
+        case .configured(let id): id == location.modelID
+        }
+    }
+
+    private func acquire(_ modelID: String) async throws {
+        try Task.checkCancellation()
+        if activeModel == nil {
+            activeModel = modelID
+            return
+        }
+        guard queue.count < 64 else { throw MLXRuntimeError.queueFull }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.append(Waiter(id: id, modelID: modelID, continuation: continuation))
+            }
+        } onCancel: {
+            Task { await self.cancelWaiter(id) }
+        }
+    }
+
+    private func cancelWaiter(_ id: UUID) {
+        guard let index = queue.firstIndex(where: { $0.id == id }) else { return }
+        queue.remove(at: index).continuation.resume(throwing: CancellationError())
+    }
+
+    private func finish(_ modelID: String) {
+        loaded[modelID]?.lastUse = .now
+        if queue.isEmpty {
+            activeModel = nil
+        } else {
+            let next = queue.removeFirst()
+            activeModel = next.modelID
+            next.continuation.resume()
+        }
+        scheduleIdleUnload(modelID)
+    }
+
+    private func scheduleIdleUnload(_ modelID: String) {
+        idleTasks.removeValue(forKey: modelID)?.cancel()
+        guard let entry = loaded[modelID], !entry.keepLoaded, activeModel != modelID else { return }
+        let deadline = entry.lastUse + Self.idleTime
+        idleTasks[modelID] = Task { [weak self] in
+            try? await ContinuousClock().sleep(until: deadline)
+            guard !Task.isCancelled else { return }
+            await self?.unloadIfIdle(modelID)
+        }
+    }
+
+    private func unloadIfIdle(_ modelID: String) {
+        guard activeModel != modelID, let entry = loaded[modelID],
+              !entry.keepLoaded, entry.lastUse + Self.idleTime <= .now else { return }
+        discard(modelID)
+    }
+
+    private func discard(_ modelID: String) {
+        idleTasks.removeValue(forKey: modelID)?.cancel()
+        if loaded.removeValue(forKey: modelID) != nil {
+            Memory.clearCache()
+        }
+    }
+
+    private func container(for location: MLXModelLocation) async throws -> ModelContainer {
+        guard location.directory.isFileURL, location.weightBytes > 0,
+              (1...262_144).contains(location.contextLength) else {
+            throw ModelExecutionError.invalidConfiguration
+        }
+        idleTasks.removeValue(forKey: location.modelID)?.cancel()
+        let configurationURL = location.directory.appending(path: "config.json")
+        guard let configuration = try? Data(contentsOf: configurationURL) else {
+            discard(location.modelID)
+            throw MLXRuntimeError.missingModel
+        }
+        if let entry = loaded[location.modelID], entry.directory != location.directory {
+            discard(location.modelID)
+        }
+        let budget = try configureMemory()
+        let weights = location.weightBytes
+        let allowance = try ContextMemory.estimate(configuration, tokens: location.contextLength)
+        let scratch = max(location.supportsImages ? 2 * Self.gib : Self.gib, weights / 5)
+        guard weights <= budget, allowance <= budget - weights, scratch <= budget - weights - allowance else {
+            throw MLXRuntimeError.insufficientMemory
+        }
+        let spaceForOthers = budget - weights - allowance - scratch
+        var otherWeights = loaded.reduce(Int64(0)) {
+            $0 + ($1.key != location.modelID ? $1.value.weightBytes : 0)
+        }
+        for candidate in loaded.sorted(by: { $0.value.lastUse < $1.value.lastUse })
+            where otherWeights > spaceForOthers && candidate.key != location.modelID && !candidate.value.keepLoaded {
+            discard(candidate.key)
+            otherWeights -= candidate.value.weightBytes
+        }
+        guard otherWeights <= spaceForOthers else { throw MLXRuntimeError.insufficientMemory }
+        if let entry = loaded[location.modelID] {
+            loaded[location.modelID]?.keepLoaded = shouldKeep(location)
+            return entry.container
+        }
+
+        let model: ModelContainer
+        let tokenizer = LocalTokenizerLoader()
+        do {
+            model = if location.supportsImages {
+                try await VLMModelFactory.shared.loadContainer(from: location.directory, using: tokenizer)
+            } else {
+                try await LLMModelFactory.shared.loadContainer(from: location.directory, using: tokenizer)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw MLXRuntimeError.missingModel
+        }
+        loaded[location.modelID] = Loaded(
+            directory: location.directory, container: model, weightBytes: weights,
+            lastUse: .now, keepLoaded: shouldKeep(location)
+        )
+        return model
+    }
+
+    private func configureMemory() throws -> Int64 {
+        if let memoryBudget { return memoryBudget }
+        let device = try Self.metalDevice()
+        let physical = ProcessInfo.processInfo.physicalMemory
+        let budget = Int64(min(physical / 5 * 4, device.recommendedMaxWorkingSetSize))
+        guard budget > 0 else { throw MLXRuntimeError.unavailable }
+        Memory.memoryLimit = Int(budget)
+        Memory.cacheLimit = Int(min(Self.gib, budget / 8))
+        memoryBudget = budget
+        return budget
+    }
+    #endif
+}
+
+#if canImport(MLX)
+private struct LocalTokenizerLoader: MLXLMCommon.TokenizerLoader {
+    func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
+        let upstream = try await Tokenizers.AutoTokenizer.from(modelFolder: directory)
+        return LocalTokenizer(upstream: upstream)
+    }
+}
+
+private struct LocalTokenizer: MLXLMCommon.Tokenizer {
+    let upstream: any Tokenizers.Tokenizer
+
+    var bosToken: String? { upstream.bosToken }
+    var eosToken: String? { upstream.eosToken }
+    var unknownToken: String? { upstream.unknownToken }
+
+    func encode(text: String, addSpecialTokens: Bool) -> [Int] {
+        upstream.encode(text: text, addSpecialTokens: addSpecialTokens)
+    }
+
+    func decode(tokenIds: [Int], skipSpecialTokens: Bool) -> String {
+        upstream.decode(tokens: tokenIds, skipSpecialTokens: skipSpecialTokens)
+    }
+
+    func convertTokenToId(_ token: String) -> Int? { upstream.convertTokenToId(token) }
+    func convertIdToToken(_ id: Int) -> String? { upstream.convertIdToToken(id) }
+
+    func applyChatTemplate(
+        messages: [[String: any Sendable]], tools: [[String: any Sendable]]?,
+        additionalContext: [String: any Sendable]?
+    ) throws -> [Int] {
+        do {
+            return try upstream.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
+        } catch Tokenizers.TokenizerError.missingChatTemplate {
+            throw MLXLMCommon.TokenizerError.missingChatTemplate
+        }
+    }
+}
+
+private enum ContextMemory {
+    static func estimate(_ configuration: Data, tokens: Int) throws -> Int64 {
+        guard let config = try JSONSerialization.jsonObject(with: configuration) as? [String: Any] else {
+            throw MLXRuntimeError.missingModel
+        }
+        let text = config["text_config"] as? [String: Any] ?? config
+        let layers = text["num_hidden_layers"] as? Int ?? 64
+        let heads = text["num_attention_heads"] as? Int ?? 32
+        let keyValueHeads = text["num_key_value_heads"] as? Int ?? heads
+        let width = text["head_dim"] as? Int ?? (text["hidden_size"] as? Int ?? 4_096) / max(1, heads)
+        guard (1...512).contains(layers), (1...512).contains(keyValueHeads), (1...2_048).contains(width) else {
+            throw MLXRuntimeError.missingModel
+        }
+        let kinds = text["layer_types"] as? [String]
+        let attentionLayers = kinds?.count == layers && kinds?.allSatisfy {
+            $0 == "linear_attention" || $0 == "full_attention"
+        } == true ? kinds?.filter { $0 == "full_attention" }.count ?? layers : layers
+        let bytesPerElement = (text["dtype"] as? String ?? text["torch_dtype"] as? String) == "float32" ? 4 : 2
+        // Two buffers, one for keys and one for values. Reserve one cache allocation block for growth.
+        return Int64(attentionLayers) * Int64(keyValueHeads) * Int64(width)
+            * Int64(tokens + 256) * Int64(bytesPerElement * 2)
+    }
+}
+#endif
