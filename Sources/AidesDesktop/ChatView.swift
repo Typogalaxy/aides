@@ -2,6 +2,7 @@ import AidesCore
 import SwiftUI
 
 struct ChatView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let workspace: Workspace
     let conversation: Conversation
     @Binding var draft: String
@@ -510,7 +511,7 @@ struct ChatView: View {
         Button(action: sendDraft) {
             Image(systemName: "paperplane.fill")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(canSendDraft ? Color.white : Color.secondary)
+                .foregroundStyle(canSendDraft ? DesktopSurface.accentLabel(in: colorScheme) : Color.secondary)
                 .frame(width: 32, height: 32)
                 .background(canSendDraft ? Color.accentColor : Color.secondary.opacity(0.14), in: .circle)
                 .contentShape(.circle)

@@ -11,6 +11,7 @@ struct ConversationSidebar: View {
     @ViewState private var isSearching = false
     @ViewState private var collapsedProjects: Set<UUID> = []
     @ViewState private var showsArchived = false
+    @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isSearchFocused: Bool
 
     private var searchText: String {
@@ -36,7 +37,7 @@ struct ConversationSidebar: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help(isSearching ? L10n.text("Close search") : L10n.text("Search conversations"))
+                .modifier(SidebarIconHint(title: isSearching ? L10n.text("Close search") : L10n.text("Search conversations")))
                 .accessibilityLabel(isSearching ? L10n.text("Close search") : L10n.text("Search conversations"))
                 .keyboardShortcut("f", modifiers: [.command, .shift])
             }
@@ -191,7 +192,7 @@ struct ConversationSidebar: View {
         } label: {
             Label(chatTitle(conversation), systemImage: icon ?? conversation.icon)
                 .desktopUIFont(.body, weight: selected ? .medium : .regular)
-                .foregroundStyle(selected ? Color.white : Color.primary)
+                .foregroundStyle(selected ? DesktopSurface.accentLabel(in: colorScheme) : Color.primary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)

@@ -114,7 +114,7 @@ struct WorkspaceView: View {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: windowControlsInset)
                     HStack(spacing: 0) {
-                        navigationRail
+                        navigationRail.zIndex(1)
                         if hasSidebar {
                             Divider()
                             ConversationSidebar(
@@ -137,7 +137,8 @@ struct WorkspaceView: View {
                         DesktopSurface.content(in: colorScheme)
                     }
                 }
-                Divider().padding(.top, hasSidebar ? 0 : windowControlsInset)
+                .zIndex(1)
+                if hasSidebar { Divider() }
                 VStack(spacing: 0) {
                     if let message = workspace.connectionError {
                         HStack(spacing: 8) {
@@ -293,13 +294,13 @@ struct WorkspaceView: View {
         Button(action: action) {
             Image(systemName: icon)
                 .desktopUIFont(.title3, weight: .medium)
-                .foregroundStyle(highlighted ? Color.white : Color.primary)
+                .foregroundStyle(highlighted ? DesktopSurface.accentLabel(in: colorScheme) : Color.primary)
                 .frame(width: 36, height: 35)
                 .background(highlighted ? Color.accentColor : .clear, in: .rect(cornerRadius: 9))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help(title)
+        .modifier(SidebarIconHint(title: title))
         .accessibilityLabel(title)
     }
 
@@ -354,6 +355,35 @@ struct WorkspaceView: View {
         toolkitPane = .computer
         settingsPane = .toolkit
         showsSettings = true
+    }
+}
+
+struct SidebarIconHint: ViewModifier {
+    let title: String
+    @Environment(\.isEnabled) private var isEnabled
+    @ViewState private var isHovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { isHovering = $0 }
+            .overlay {
+                if isEnabled && isHovering {
+                    GeometryReader { button in
+                        Text(title)
+                            .desktopUIFont(.callout, weight: .medium)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.black.opacity(0.92), in: .capsule)
+                            .fixedSize()
+                            .frame(height: button.size.height)
+                            .offset(x: button.size.width + 6)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .zIndex(isHovering ? 1 : 0)
     }
 }
 

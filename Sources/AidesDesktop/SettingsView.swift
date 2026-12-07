@@ -61,7 +61,7 @@ struct SettingsOverlay: View {
                                 .padding(.leading, 10)
                                 .padding(.trailing, 6)
                                 .padding(.vertical, 8)
-                                .foregroundStyle(pane == category ? Color.white : Color.primary)
+                                .foregroundStyle(pane == category ? DesktopSurface.accentLabel(in: colorScheme) : Color.primary)
                                 .background(pane == category ? Color.accentColor : .clear, in: .rect(cornerRadius: 8))
                                 .contentShape(.rect)
                         }

@@ -15,6 +15,22 @@ enum DesktopSurface {
     static func modalBackdrop(in scheme: ColorScheme) -> Color {
         .gray.opacity(scheme == .dark ? 0.27 : 0.24)
     }
+
+    static func accentLabel(in scheme: ColorScheme) -> Color {
+        var accent: NSColor?
+        let appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        appearance?.performAsCurrentDrawingAppearance {
+            accent = NSColor.controlAccentColor.usingColorSpace(.sRGB)
+        }
+        guard let accent else { return .white }
+        func linear(_ component: CGFloat) -> CGFloat {
+            component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+        }
+        let luminance = linear(accent.redComponent) * 0.2126
+            + linear(accent.greenComponent) * 0.7152
+            + linear(accent.blueComponent) * 0.0722
+        return luminance > 0.179 ? .black : .white
+    }
 }
 
 extension View {
