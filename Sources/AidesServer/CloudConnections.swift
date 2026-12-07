@@ -169,19 +169,20 @@ extension ServerState {
 }
 
 func registerCloudConnectionRoutes(_ api: any RoutesBuilder, service: AidesService) {
-    api.post("models", "cloud", ":method", "key") { request in
+    let connection = api.grouped("models", "cloud", ":connection")
+    connection.post("key") { request in
         let device = try await service.authenticatedDevice(request)
-        guard let raw = request.parameters.get("method"), let method = CloudConnectionMethod(rawValue: raw) else { throw Abort(.notFound) }
+        guard let raw = request.parameters.get("connection"), let method = CloudConnectionMethod(rawValue: raw) else { throw Abort(.notFound) }
         return try await json(service.saveCloudKey(decode(CloudKeyRequest.self, request), method: method, deviceID: device))
     }
-    api.post("models", "cloud", ":id", "enable") { request in
+    connection.post("enable") { request in
         let device = try await service.authenticatedDevice(request)
-        guard let id = request.parameters.get("id", as: UUID.self) else { throw Abort(.badRequest) }
+        guard let id = request.parameters.get("connection", as: UUID.self) else { throw Abort(.badRequest) }
         return try await json(service.enableCloudConnection(id, deviceID: device))
     }
-    api.delete("models", "cloud", ":id") { request in
+    connection.delete { request in
         let device = try await service.authenticatedDevice(request)
-        guard let id = request.parameters.get("id", as: UUID.self) else { throw Abort(.badRequest) }
+        guard let id = request.parameters.get("connection", as: UUID.self) else { throw Abort(.badRequest) }
         return try await json(service.removeCloudConnection(id, deviceID: device))
     }
 }
