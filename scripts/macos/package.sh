@@ -129,7 +129,9 @@ if [[ "$identity" == - ]]; then
     printf 'This DMG is locally signed for development and has no Apple notarization.\n' >&2
 fi
 dmg="$stage/$file_name"
-hdiutil create -volname Aides -srcfolder "$stage/image" -format UDZO "$dmg" >/dev/null
+# Leave space for filesystem metadata when the updater adds nested signed bundles.
+image_kib="$(du -sk "$stage/image" | cut -f 1)"
+hdiutil create -volname Aides -srcfolder "$stage/image" -size "$((image_kib * 2 + 32768))k" -format UDZO "$dmg" >/dev/null
 if [[ "$identity" != - ]]; then
     if [[ -z "${AIDES_NOTARY_KEY_FILE:-}" || -z "${AIDES_NOTARY_KEY_ID:-}" || -z "${AIDES_NOTARY_ISSUER:-}" ]]; then
         printf 'A Developer ID release also requires App Store Connect notarization credentials.\n' >&2
