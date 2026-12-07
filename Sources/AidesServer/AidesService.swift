@@ -200,7 +200,7 @@ struct AidesService: Sendable {
     }
 
     func message(in id: UUID, input: NewMessage, deviceID: UUID) async throws -> AppState {
-        let text = try Self.required(input.text, max: 20_000)
+        let text = try Self.required(input.text, max: 200_000)
         let attachments = input.attachments ?? []
         if !attachments.isEmpty {
             do { try ChatFileAttachment.validate(attachments) } catch {
@@ -241,6 +241,7 @@ struct AidesService: Sendable {
                     throw Abort(.badRequest, reason: "Choose a conversation model before sending.")
                 }
                 if !model.kind.isLocal {
+                    _ = try Self.required(text, max: 20_000)
                     guard input.approveCloud == true else {
                         throw Abort(.forbidden, reason: "Authorize sending this message to the selected cloud provider.")
                     }

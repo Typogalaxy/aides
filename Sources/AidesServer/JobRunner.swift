@@ -253,8 +253,9 @@ actor JobRunner {
         var system = "You are Aides. Be precise, label assumptions, and never claim an action has happened unless you have evidence."
         var messages = cloudHistory + [ModelMessage(role: .user, text: input)]
         if model.kind.isLocal, codePrompt == nil, let thread = snapshot.app.threads.first(where: { $0.id == work.threadID }) {
+            let replyTo = snapshot.replyMessages[work.id]
             let context = ContextBuilder.build(
-                for: thread, through: snapshot.replyMessages[work.id], question: work.instruction,
+                for: thread, through: replyTo, question: work.instruction,
                 records: snapshot.memory, preference: snapshot.app.settings.preference
             )
             system += "\n" + context.notes
@@ -264,7 +265,7 @@ actor JobRunner {
 
             let history = context.recentMessages.compactMap { message -> ModelMessage? in
                 switch message.role {
-                case .user: ModelMessage(role: .user, text: message.text)
+                case .user: ModelMessage(role: .user, text: message.id == replyTo ? input : message.text)
                 case .assistant: ModelMessage(role: .assistant, text: message.text)
                 case .system: nil
                 }

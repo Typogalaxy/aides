@@ -219,6 +219,15 @@ def exercise_residency(binary, root, verified_cache, variant):
         task = send(client, thread, model_id, "What is two plus two? Answer in one short sentence.")
         require(task_with_status(client, task, "completed", timeout=240).get("result"), "The resident model reply was empty")
         print(f"PASS {variant} replied offline with 32K configured in {time.monotonic() - started:.1f}s")
+        if variant == "qwen4-35b-a3b-8bit":
+            before = client.state()["metrics"]["inputTokens"]
+            passage = "The field's access word is orchid.\n" + " A brown fox crosses a quiet field before dawn." * 3_140
+            task = send(client, thread, model_id, passage + "\nWhat is the field's access word? Answer in one word.")
+            result = task_with_status(client, task, "completed", timeout=240).get("result") or ""
+            tokens = client.state()["metrics"]["inputTokens"] - before
+            require(30_000 <= tokens < 32_768 and "orchid" in result.casefold(),
+                    f"Qwen4 did not answer correctly from a near-32K prompt ({tokens:,} input tokens)")
+            print(f"PASS Qwen4 processed {tokens:,} input tokens through the offline App Server")
         time.sleep(125)
         require(installation(client, variant)["loaded"], "Secretary's resident model unloaded during idle")
         print("PASS Secretary prewarms after restart and remains loaded past the idle-unload interval")

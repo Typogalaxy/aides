@@ -81,7 +81,7 @@ public enum ContextBuilder {
                 retained.append(item)
                 remaining -= item.text.count
             } else if retained.isEmpty {
-                retained.append(Message(String(item.text.suffix(remaining)), role: item.role, now: item.createdAt))
+                retained.append(Message(String(item.text.suffix(remaining)), role: item.role, now: item.createdAt, id: item.id))
                 break
             } else {
                 break
