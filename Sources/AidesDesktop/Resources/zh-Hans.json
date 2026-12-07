@@ -103,6 +103,7 @@
   "Awaiting app access": "等待应用访问授权",
   "Awaiting approval": "等待批准",
   "Awaiting confirmation": "等待确认",
+  "Back to app": "返回应用",
   "Background accessibility access": "后台辅助功能访问",
   "Background mode is available for tasks that use accessibility information only.": "后台模式仅支持只使用辅助功能信息的任务。",
   "Background mode uses accessibility controls and keeps the pointer and keyboard available.": "后台模式使用辅助功能控件，你仍可使用鼠标和键盘。",

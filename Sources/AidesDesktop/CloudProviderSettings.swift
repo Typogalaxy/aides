@@ -265,7 +265,7 @@ struct CloudProviderModal: View {
             let initialChooserHeight: CGFloat = cardWidth < 476 ? 405 : 365
             let preferredHeight: CGFloat = dialog.replacing ? 340 : (provider == nil ? initialChooserHeight : 515)
             ZStack {
-                Color.gray.opacity(colorScheme == .dark ? 0.27 : 0.24)
+                DesktopSurface.modalBackdrop(in: colorScheme)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: close)
                     .accessibilityHidden(true)
@@ -302,13 +302,7 @@ struct CloudProviderModal: View {
                 }
                 .frame(width: cardWidth)
                 .frame(height: max(1, min(preferredHeight, geometry.size.height - 36)))
-                .background(colorScheme == .dark ? Color(nsColor: .windowBackgroundColor) : .white,
-                            in: .rect(cornerRadius: 16))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.1))
-                        .allowsHitTesting(false)
-                }
-                .shadow(color: .black.opacity(0.23), radius: 24, y: 9)
+                .desktopModalCard(in: colorScheme)
                 .accessibilityIdentifier("cloud-provider-modal")
             }
         }

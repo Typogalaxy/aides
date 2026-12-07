@@ -1,55 +1,93 @@
 import AidesCore
 import SwiftUI
 
-struct SettingsView: View {
+struct SettingsOverlay: View {
     let workspace: Workspace
     let updates: DesktopUpdates
-
     @Binding var pane: SettingsPane
     @Binding var toolkitPane: ToolkitPane
     @Binding var cloudDialog: CloudProviderDialog?
+    let onBack: () -> Void
 
-    init(
-        workspace: Workspace, updates: DesktopUpdates, pane: Binding<SettingsPane>,
-        toolkitPane: Binding<ToolkitPane>, cloudDialog: Binding<CloudProviderDialog?> = .constant(nil)
-    ) {
-        self.workspace = workspace
-        self.updates = updates
-        self._pane = pane
-        self._toolkitPane = toolkitPane
-        self._cloudDialog = cloudDialog
-    }
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PageHeading(L10n.text("Settings"))
-                .padding(20)
-            Divider()
-            ViewThatFits(in: .horizontal) {
-                sectionPicker
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize(horizontal: true, vertical: false)
-                sectionPicker.pickerStyle(.menu)
-            }
-            .padding(16)
-            .disabled(workspace.isPreview)
+        GeometryReader { geometry in
+            let width = min(1_060, max(1, geometry.size.width - 36))
+            let height = min(748, max(1, geometry.size.height - 48))
+            ZStack {
+                DesktopSurface.modalBackdrop(in: colorScheme)
+                    .accessibilityHidden(true)
 
-            switch pane {
-            case .models: ModelSettingsView(workspace: workspace, cloudDialog: $cloudDialog)
-            case .memory: MemorySettingsView(workspace: workspace)
-            case .devices: DeviceSettingsView(workspace: workspace)
-            case .toolkit: ToolkitSettingsView(workspace: workspace, pane: $toolkitPane)
-            case .appearance: AppearanceSettingsView()
-            case .application: ApplicationSettingsView(updates: updates)
+                HStack(spacing: 0) {
+                    navigation.frame(width: min(208, max(142, width * 0.23)))
+                    Divider()
+                    VStack(alignment: .leading, spacing: 0) {
+                        PageHeading(pane.title)
+                            .padding(DesktopSurface.pageInset)
+                        Divider()
+                        content
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                    .scrollContentBackground(.hidden)
+                }
+                .frame(width: width, height: height)
+                .clipShape(.rect(cornerRadius: 16))
+                .desktopModalCard(in: colorScheme)
+                .accessibilityIdentifier("settings-overlay")
             }
         }
     }
-    private var sectionPicker: some View {
-        Picker(L10n.text("Settings section"), selection: $pane) {
-            ForEach(SettingsPane.allCases, id: \.self) { pane in
-                Text(L10n.lookup(pane.rawValue)).tag(pane)
+
+    private var navigation: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button(action: onBack) {
+                Label(L10n.text("Back to app"), systemImage: "arrow.left")
             }
+            .buttonStyle(.bordered)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("settings-back-to-app")
+            .padding(.horizontal, 12)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(SettingsPane.allCases, id: \.self) { category in
+                        Button {
+                            pane = category
+                        } label: {
+                            Label(category.title, systemImage: category.icon)
+                                .desktopUIFont(.body, weight: pane == category ? .semibold : .regular)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 10)
+                                .padding(.trailing, 6)
+                                .padding(.vertical, 8)
+                                .foregroundStyle(pane == category ? Color.white : Color.primary)
+                                .background(pane == category ? Color.accentColor : .clear, in: .rect(cornerRadius: 8))
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(pane == category ? .isSelected : [])
+                        .disabled(workspace.isPreview && !category.supportsPreview)
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(.vertical, 14)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(.primary.opacity(colorScheme == .dark ? 0.05 : 0.055))
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch pane {
+        case .models: ModelSettingsView(workspace: workspace, cloudDialog: $cloudDialog)
+        case .memory: MemorySettingsView(workspace: workspace)
+        case .devices: DeviceSettingsView(workspace: workspace)
+        case .toolkit: ToolkitSettingsView(workspace: workspace, pane: $toolkitPane)
+        case .appearance: AppearanceSettingsView()
+        case .application: ApplicationSettingsView(updates: updates)
         }
     }
 }
@@ -61,6 +99,21 @@ enum SettingsPane: String, CaseIterable {
     case toolkit = "Toolkit"
     case appearance = "Appearance"
     case application = "Application"
+
+    var title: String { L10n.lookup(rawValue) }
+
+    var icon: String {
+        switch self {
+        case .models: "cpu"
+        case .memory: "brain"
+        case .devices: "desktopcomputer"
+        case .toolkit: "wrench.and.screwdriver"
+        case .appearance: "paintbrush"
+        case .application: "gearshape"
+        }
+    }
+
+    var supportsPreview: Bool { self == .models || self == .appearance || self == .application }
 }
 
 private struct ModelSettingsView: View {

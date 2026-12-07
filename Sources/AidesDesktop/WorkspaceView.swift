@@ -2,7 +2,7 @@ import AidesCore
 import SwiftUI
 
 enum WorkspacePage: String, CaseIterable, Identifiable {
-    case conversations, projects, workers, activity, settings
+    case conversations, projects, workers, activity
 
     var id: Self { self }
     var title: String { L10n.lookup(rawValue.capitalized) }
@@ -12,7 +12,6 @@ enum WorkspacePage: String, CaseIterable, Identifiable {
         case .projects: "folder"
         case .workers: "gearshape.2"
         case .activity: "chart.bar.xaxis"
-        case .settings: "gearshape"
         }
     }
 }
@@ -23,7 +22,8 @@ struct WorkspaceView: View {
     let updates: DesktopUpdates
     @Environment(\.colorScheme) private var colorScheme
 
-    @ViewState private var page: WorkspacePage
+    @ViewState private var page = WorkspacePage.conversations
+    @ViewState private var showsSettings: Bool
     @ViewState private var settingsPane = SettingsPane.models
     @ViewState private var toolkitPane = ToolkitPane.files
     @ViewState private var conversationID: UUID?
@@ -38,7 +38,7 @@ struct WorkspaceView: View {
     init(workspace: Workspace, updates: DesktopUpdates) {
         self.workspace = workspace
         self.updates = updates
-        _page = ViewState(initialValue: workspace.isPreview ? .settings : .conversations)
+        _showsSettings = ViewState(initialValue: workspace.isPreview)
     }
 
     var body: some View {
@@ -56,9 +56,20 @@ struct WorkspaceView: View {
                     }
             }
         }
-        .disabled(cloudDialog != nil)
-        .allowsHitTesting(cloudDialog == nil)
-        .accessibilityHidden(cloudDialog != nil)
+        .disabled(showsSettings)
+        .allowsHitTesting(!showsSettings)
+        .accessibilityHidden(showsSettings)
+        .overlay {
+            if showsSettings {
+                SettingsOverlay(workspace: workspace, updates: updates, pane: $settingsPane,
+                                toolkitPane: $toolkitPane, cloudDialog: $cloudDialog) {
+                    showsSettings = false
+                }
+                .disabled(cloudDialog != nil)
+                .allowsHitTesting(cloudDialog == nil)
+                .accessibilityHidden(cloudDialog != nil)
+            }
+        }
         .overlay {
             if let cloudDialog {
                 CloudProviderModal(workspace: workspace, dialog: cloudDialog) {
@@ -117,7 +128,6 @@ struct WorkspaceView: View {
                     }
                 }
                 .frame(width: 52 + (hasSidebar ? sidebarWidth + 1 : 0))
-                .disabled(workspace.isPreview)
                 .background {
                     if hasSidebar {
                         DesktopNavigationMaterial()
@@ -175,7 +185,6 @@ struct WorkspaceView: View {
                     sidebarToggle
                         .padding(.leading, 80)
                         .padding(.top, 3)
-                        .disabled(workspace.isPreview)
                 }
             }
         }
@@ -205,16 +214,17 @@ struct WorkspaceView: View {
 
     private var navigationRail: some View {
         VStack(spacing: 8) {
-            ForEach(WorkspacePage.allCases.filter { $0 != .settings }) { destination in
+            ForEach(WorkspacePage.allCases) { destination in
                 destinationButton(destination)
+                    .disabled(workspace.isPreview && destination != .conversations)
             }
             Spacer(minLength: 8)
 
             if workspace.fileRelay.pendingMove != nil {
                 railButton(L10n.text("Review file change"), icon: "doc.badge.ellipsis") {
-                    page = .settings
                     toolkitPane = .files
                     settingsPane = .toolkit
+                    showsSettings = true
                 }
             }
             if workspace.computerRelay.hasLocalReview {
@@ -230,7 +240,11 @@ struct WorkspaceView: View {
                 railButton(L10n.text("Update available"), icon: "arrow.down.circle", highlighted: true, action: updates.openUpdate)
             }
 
-            destinationButton(.settings)
+            railButton(L10n.text("Settings"), icon: "gearshape", highlighted: showsSettings) {
+                showsSettings = true
+            }
+            .keyboardShortcut(",", modifiers: .command)
+            .accessibilityIdentifier("workspace-settings")
 
         }
         .padding(.horizontal, 7)
@@ -305,9 +319,6 @@ struct WorkspaceView: View {
             WorkersView(workspace: workspace) { inspectorTaskID = $0 }
         case .activity:
             ActivityView(state: workspace.state)
-        case .settings:
-            SettingsView(workspace: workspace, updates: updates, pane: $settingsPane,
-                         toolkitPane: $toolkitPane, cloudDialog: $cloudDialog)
         }
     }
 
@@ -340,9 +351,9 @@ struct WorkspaceView: View {
     }
 
     private func showComputerUse() {
-        page = .settings
         toolkitPane = .computer
         settingsPane = .toolkit
+        showsSettings = true
     }
 }
 
