@@ -1,3 +1,4 @@
+import AidesExecution
 import Darwin
 import Foundation
 import Vapor
@@ -7,6 +8,20 @@ struct Entry {
     static func main() async throws {
         umask(0o077)
         let command = CommandLine.arguments.dropFirst().first ?? "serve"
+        if command == "mlx-smoke" {
+            do {
+                try MLXRuntime.verifyMetal()
+                print("MLX Metal is ready.")
+            } catch MLXRuntimeError.noMetalDevice {
+                // GitHub's macOS guests may expose no Metal device. Other failures remain fatal.
+                print(MLXRuntimeError.noMetalDevice.localizedDescription)
+                exit(EX_UNAVAILABLE)
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(EXIT_FAILURE)
+            }
+            return
+        }
         if ["workspace-data", "workspace-stopped", "workspace-erase"].contains(command) {
             let workspace = HostWorkspace(directory: Host.workspaceDirectory(environment: ProcessInfo.processInfo.environment))
             do {

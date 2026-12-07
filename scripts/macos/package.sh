@@ -17,6 +17,10 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$build_number" =~ ^[1-9][0-
     printf 'Usage: package.sh [major.minor.patch] [positive build number]\n' >&2
     exit 64
 fi
+if [[ "$(uname -m)" != arm64 || "${AIDES_ENABLE_MLX:-1}" == 0 ]]; then
+    printf 'The Aides DMG requires a native Apple-silicon build with MLX enabled.\n' >&2
+    exit 1
+fi
 if [[ -n "$feed_url" || -n "$update_key" ]]; then
     if [[ "$identity" == - || "$feed_url" != https://* || -z "$update_key" ]]; then
         printf 'Updates require a Developer ID identity, HTTPS appcast URL and Sparkle public key.\n' >&2
@@ -44,6 +48,11 @@ plutil -insert CFBundleShortVersionString -string "$version" "$contents/Info.pli
 plutil -insert CFBundleVersion -string "$build_number" "$contents/Info.plist"
 install -m 755 "$bin_dir/AidesDesktop" "$contents/MacOS/AidesDesktop"
 install -m 755 "$bin_dir/AidesServer" "$contents/Helpers/AidesServer"
+ditto "$bin_dir/swift-transformers_Hub.bundle" "$contents/Resources/swift-transformers_Hub.bundle"
+bash "$script_dir/prepare-mlx-metal.sh" "$swiftpm_dir/checkouts/mlx-swift" "$contents/Resources/mlx.metallib"
+# The helper loader looks next to its executable. Keep signed data in Resources.
+ln -s ../Resources/swift-transformers_Hub.bundle "$contents/Helpers/swift-transformers_Hub.bundle"
+ln -s ../Resources/mlx.metallib "$contents/Helpers/mlx.metallib"
 ditto "$bin_dir/Aides_AidesDesktop.bundle" "$contents/Resources/Aides_AidesDesktop.bundle"
 install -m 644 "$script_dir/Resources/AppIcon.icns" "$contents/Resources/AppIcon.icns"
 install -m 755 "$script_dir/aides-service" "$contents/Resources/aides-service"

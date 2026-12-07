@@ -6,6 +6,19 @@ as a GitHub Actions artifact. Drag Aides into Applications and open it. Aides
 opens the workspace, starts the bundled App Server, and pairs this Mac
 automatically.
 
+Build on Apple silicon with Swift 6.2 or later and the Xcode Metal Toolchain.
+The DMG ships the MLX runtime, Metal library, and tokenizer resources for the
+App Server. From the repository root, verify the built package with:
+
+```sh
+AIDES_VERIFY_MODEL=1 bash scripts/macos/verify-mlx-dmg.sh dist/Aides-0.1.0-arm64-development.dmg
+```
+
+This copies the signed app into a temporary directory, runs the GPU check, and
+exercises model downloads, offline inference, and a workspace upgrade. On a
+GitHub-hosted runner without a Metal device, the package signature and MLX
+resources are still verified.
+
 Aides builds without a Sparkle feed check the latest stable GitHub Release in
 `Typogalaxy/aides` at startup and every six hours. Publish a higher three-part
 version tag and attach a matching `Aides-<version>-<architecture>.dmg` or

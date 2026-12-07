@@ -14,7 +14,7 @@ concurrency:
 jobs:
   release:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     environment: macos-release
     permissions:
       contents: write
@@ -37,6 +37,9 @@ jobs:
       - name: Test and build release binaries
         id: build
         run: |
+          if ! xcrun --sdk macosx metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
           swift test
           swift build -c release -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' --product AidesDesktop
           swift build -c release -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' --product AidesServer
@@ -54,6 +57,8 @@ jobs:
           AIDES_UPDATE_PUBLIC_KEY: ${{ vars.AIDES_UPDATE_PUBLIC_KEY }}
           AIDES_SPARKLE_PRIVATE_KEY: ${{ secrets.AIDES_SPARKLE_PRIVATE_KEY }}
         run: scripts/macos/release.sh "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER" "$PRODUCTS_DIR"
+      - name: Verify the bundled MLX App Server
+        run: bash scripts/macos/verify-mlx-dmg.sh dist/*.dmg
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
