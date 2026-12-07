@@ -1,19 +1,26 @@
 # Run Aides v1 on macOS
 
-Aides targets macOS 15 and later. Install an official DMG when one is available,
-or use a Swift 6 toolchain from the repository root:
+Aides targets macOS 15 and later. Install Aides from a DMG, then open the app.
+The workspace opens immediately while the bundled App Server starts and pairs
+with the app. For a local development DMG, run this from the repository root
+with a Swift 6 toolchain:
 
 ```sh
-swift build
-swift run AidesServer serve
+scripts/macos/package.sh
 ```
 
-In another terminal create a one-time pairing code with `swift run AidesServer invite`.
-Launch the desktop app using `swift run AidesDesktop` and enter the code for
-`http://127.0.0.1:8317`. A packaged app can start the per-user service and pair
-locally from its connection screen. The host data directory is
-`~/Library/Application Support/Aides` by default; set `AIDES_DATA_DIR` to use a
-different protected directory. If a job was interrupted while performing an
+Open **Settings → Server & Devices** to view the server address and service
+status, create a pairing code, or change the mode of this Mac. To connect to
+another Mac, use its private HTTPS address and a pairing code. Aides stops its
+local service and removes the old local workspace after verifying the target
+server and obtaining confirmation when the local workspace contains data.
+Moving back to **Run on This Mac** starts a new local workspace. A remote
+workstation's conversations and tasks stay on that server when this Mac
+switches away.
+
+The initial local server directory is `~/Library/Application Support/Aides`.
+For server development, run `swift run AidesServer serve` with a separate
+`AIDES_DATA_DIR` and port. If a job was interrupted while performing an
 external action, check its recorded outcome before retrying.
 
 ## Local and cloud execution

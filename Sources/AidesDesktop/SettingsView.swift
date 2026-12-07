@@ -27,6 +27,7 @@ struct SettingsOverlay: View {
                             .padding(DesktopSurface.pageInset)
                         Divider()
                         content
+                            .disabled(pane.requiresConnection && !connectionIsReady)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                     .scrollContentBackground(.hidden)
@@ -67,7 +68,7 @@ struct SettingsOverlay: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(pane == category ? .isSelected : [])
-                        .disabled(workspace.isPreview && !category.supportsPreview)
+                        .disabled(workspace.isPreview ? !category.supportsPreview : category.requiresConnection && !connectionIsReady)
                     }
                 }
                 .padding(.horizontal, 8)
@@ -79,12 +80,16 @@ struct SettingsOverlay: View {
         .background(.primary.opacity(colorScheme == .dark ? 0.05 : 0.055))
     }
 
+    private var connectionIsReady: Bool {
+        workspace.isConnected && !workspace.isConnectionBusy && workspace.connectionError == nil
+    }
+
     @ViewBuilder
     private var content: some View {
         switch pane {
         case .models: ModelSettingsView(workspace: workspace, cloudDialog: $cloudDialog)
         case .memory: MemorySettingsView(workspace: workspace)
-        case .devices: DeviceSettingsView(workspace: workspace)
+        case .devices: ServerDeviceSettingsView(workspace: workspace)
         case .toolkit: ToolkitSettingsView(workspace: workspace, pane: $toolkitPane)
         case .appearance: AppearanceSettingsView()
         case .application: ApplicationSettingsView(updates: updates)
@@ -95,7 +100,7 @@ struct SettingsOverlay: View {
 enum SettingsPane: String, CaseIterable {
     case models = "Models"
     case memory = "Memory"
-    case devices = "Devices"
+    case devices = "Server & Devices"
     case toolkit = "Toolkit"
     case appearance = "Appearance"
     case application = "Application"
@@ -114,6 +119,7 @@ enum SettingsPane: String, CaseIterable {
     }
 
     var supportsPreview: Bool { self == .models || self == .appearance || self == .application }
+    var requiresConnection: Bool { self == .models || self == .memory || self == .toolkit }
 }
 
 private struct ModelSettingsView: View {
@@ -259,59 +265,6 @@ private struct AddModelSheet: View {
 
     private var providerIsConfigured: Bool {
         kind == .mock || (!endpoint.trimmed.isEmpty && !model.trimmed.isEmpty)
-    }
-}
-
-private struct DeviceSettingsView: View {
-    let workspace: Workspace
-    @ViewState private var revoking: PairedDevice?
-
-    var body: some View {
-        Form {
-            Section(L10n.text("Server")) {
-                SettingsDetail(L10n.text("Address"), value: workspace.address)
-                Button(L10n.text("Forget this connection")) {
-                    Task { await workspace.forgetConnection() }
-                }
-            }
-            Section(L10n.text("Paired devices")) {
-                ForEach(workspace.state.devices) { device in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(device.name).desktopUIFont(.body, weight: .medium)
-                            Text(device.id == workspace.deviceID ? L10n.text("This Mac") :
-                                device.createdAt.formatted(.dateTime.year().month(.abbreviated).day().locale(L10n.locale)))
-                                .desktopUIFont(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(L10n.text("Revoke"), role: .destructive) { revoking = device }
-                    }
-                    .padding(.vertical, 3)
-                }
-                Button(L10n.text("Create pairing code")) { Task { await workspace.createInvite() } }
-                if let code = workspace.newInvite {
-                    SettingsField(L10n.text("One-time code")) {
-                        Text(code)
-                            .desktopUIFont(.body, design: .monospaced)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                            .accessibilityValue(code)
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .disabled(workspace.isWorking)
-        .confirmationDialog(L10n.text("Revoke this device?"), isPresented: Binding(
-            get: { revoking != nil },
-            set: { if !$0 { revoking = nil } }
-        ), presenting: revoking) { device in
-            Button(L10n.text("Revoke \(device.name)"), role: .destructive) {
-                Task { await workspace.revokeDevice(device.id) }
-            }
-        } message: { device in
-            Text(L10n.text("\(device.name) will need a new pairing code to reconnect."))
-        }
     }
 }
 

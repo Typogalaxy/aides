@@ -31,6 +31,7 @@ struct WorkspaceView: View {
     @ViewState private var inspectorTaskID: UUID?
     @ViewState private var drafts: [UUID: String] = [:]
     @ViewState private var draftAttachments: [UUID: [ChatFileAttachment]] = [:]
+    @ViewState private var unconnectedDraft = ""
     @ViewState private var showsNewConversation = false
     @ViewState private var showsConversationSidebar = true
     @ViewState private var cloudDialog: CloudProviderDialog?
@@ -42,20 +43,7 @@ struct WorkspaceView: View {
     }
 
     var body: some View {
-        Group {
-            if workspace.isConnected {
-                connectedView
-            } else {
-                ConnectionView(workspace: workspace)
-                    .overlay(alignment: .bottomTrailing) {
-                        if updates.hasUpdate {
-                            Button(L10n.text("Update available"), action: updates.openUpdate)
-                                .buttonStyle(.borderedProminent)
-                                .padding()
-                        }
-                    }
-            }
-        }
+        workspaceShell
         .disabled(showsSettings)
         .allowsHitTesting(!showsSettings)
         .accessibilityHidden(showsSettings)
@@ -106,7 +94,7 @@ struct WorkspaceView: View {
         }
     }
 
-    private var connectedView: some View {
+    private var workspaceShell: some View {
         GeometryReader { geometry in
             let hasSidebar = page == .conversations && showsConversationSidebar
             let sidebarWidth = hasSidebar ? min(244, max(188, geometry.size.width * 0.24)) : 0
@@ -120,11 +108,13 @@ struct WorkspaceView: View {
                         if hasSidebar {
                             Divider()
                             ConversationSidebar(
-                                conversations: workspace.state.threads,
-                                projects: workspace.state.projects,
+                                conversations: workspace.isConnected ? workspace.state.threads : [],
+                                projects: workspace.isConnected ? workspace.state.projects : [],
                                 selection: $conversationID,
+                                canCreateConversation: workspace.isConnected && !workspace.isConnectionBusy,
                                 newConversation: { showsNewConversation = true }
                             )
+                            .id(workspace.workspaceResetRevision)
                             .frame(width: sidebarWidth)
                         }
                     }
@@ -142,19 +132,10 @@ struct WorkspaceView: View {
                 .zIndex(1)
                 if hasSidebar { Divider() }
                 VStack(spacing: 0) {
-                    if let message = workspace.connectionError {
-                        HStack(spacing: 8) {
-                            Image(systemName: "wifi.slash")
-                            Text(L10n.error(message)).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .desktopUIFont(.callout)
-                        .frame(maxWidth: .infinity)
-                        .padding(9)
-                        .background(.orange.opacity(0.13))
-                        Divider()
-                    }
+                    connectionBanner
                     HStack(spacing: 0) {
                         mainContent
+                            .id(workspace.workspaceResetRevision)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .accessibilityHidden(!usesInlineInspector && inspectorTask != nil)
                         if usesInlineInspector, let inspectorTask {
@@ -186,8 +167,20 @@ struct WorkspaceView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: workspace.state.threads.map(\.id), initial: true) { _, ids in
-            if let conversationID, ids.contains(conversationID) { return }
-            conversationID = workspace.state.threads.first { $0.role == .secretary }?.id ?? ids.first
+            selectConversation(from: ids)
+        }
+        .onChange(of: workspace.isConnected) {
+            selectConversation(from: workspace.state.threads.map(\.id))
+        }
+        .onChange(of: workspace.workspaceResetRevision) {
+            drafts.removeAll()
+            draftAttachments.removeAll()
+            unconnectedDraft = ""
+            projectID = nil
+            inspectorTaskID = nil
+            showsNewConversation = false
+            conversationID = nil
+            selectConversation(from: workspace.state.threads.map(\.id))
         }
         .onChange(of: page) { _, _ in inspectorTaskID = nil }
         .onChange(of: workspace.appshots.draft?.id) { _, id in
@@ -197,6 +190,65 @@ struct WorkspaceView: View {
                 conversationID = workspace.state.threads.first { $0.role == .secretary }?.id
             }
         }
+    }
+
+    private func selectConversation(from ids: [UUID]) {
+        guard workspace.isConnected else { return }
+        if conversationID.map(ids.contains) != true {
+            conversationID = workspace.state.threads.first { $0.role == .secretary }?.id ?? ids.first
+        }
+        if let conversationID, !unconnectedDraft.isEmpty {
+            if drafts[conversationID, default: ""].isEmpty { drafts[conversationID] = unconnectedDraft }
+            unconnectedDraft = ""
+        }
+    }
+
+    @ViewBuilder
+    private var connectionBanner: some View {
+        if !workspace.isConnected || workspace.connectionError != nil || workspace.hasPendingTransition {
+            HStack(alignment: .center, spacing: 10) {
+                if workspace.isConnectionBusy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "wifi.slash").accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(connectionTitle).fontWeight(.medium)
+                    if let message = workspace.connectionError {
+                        Text(L10n.error(message)).foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                if !workspace.isConnectionBusy {
+                    SettingsActions(alignment: .trailing) {
+                        Button(L10n.text("Retry")) { Task { await workspace.retryConnection() } }
+                        if !workspace.isLocalMode && !workspace.hasPendingTransition {
+                            Button(L10n.text("Server & Devices")) {
+                                settingsPane = .devices
+                                showsSettings = true
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(workspace.isWorking)
+                }
+            }
+            .desktopUIFont(.callout)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(workspace.connectionError == nil ? Color.primary.opacity(0.045) : .orange.opacity(0.13))
+            .accessibilityIdentifier("workspace-connection-status")
+            Divider()
+        }
+    }
+
+    private var connectionTitle: String {
+        if workspace.isConnectionBusy {
+            return workspace.isLocalMode && !workspace.hasPendingTransition
+                ? L10n.text("Starting the local server…") : L10n.text("Connecting to the workspace…")
+        }
+        return workspace.isLocalMode ? L10n.text("Local server unavailable") : L10n.text("Remote server disconnected")
     }
 
     private func workerInspector(_ task: WorkItem) -> some View {
@@ -240,6 +292,7 @@ struct WorkspaceView: View {
             }
 
             railButton(L10n.text("Settings"), icon: "gearshape", highlighted: showsSettings) {
+                if !workspace.isConnected || workspace.connectionError != nil { settingsPane = .devices }
                 showsSettings = true
             }
             .keyboardShortcut(",", modifiers: .command)
@@ -316,6 +369,7 @@ struct WorkspaceView: View {
             } showWorker: { id in
                 inspectorTaskID = id
             }
+            .disabled(!workspace.isConnected || workspace.isConnectionBusy)
         case .workers:
             WorkersView(workspace: workspace) { inspectorTaskID = $0 }
         case .activity:
@@ -325,7 +379,7 @@ struct WorkspaceView: View {
 
     @ViewBuilder
     private var conversationsView: some View {
-        if let current = workspace.state.threads.first(where: { $0.id == conversationID }) {
+        if workspace.isConnected, let current = workspace.state.threads.first(where: { $0.id == conversationID }) {
             ChatView(
                 workspace: workspace,
                 conversation: current,
@@ -342,10 +396,17 @@ struct WorkspaceView: View {
             )
             .id(current.id)
         } else {
-            ContentUnavailableView {
-                Label(L10n.text("No conversation selected"), systemImage: "bubble.left")
-            } actions: {
-                Button(L10n.text("New conversation")) { showsNewConversation = true }
+            VStack(spacing: 0) {
+                PageHeading(L10n.text("Conversations"))
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 13)
+                Divider()
+                Spacer()
+                EmptyWorkspaceComposer(draft: $unconnectedDraft)
+                if workspace.isConnected && !workspace.isConnectionBusy {
+                    Button(L10n.text("New conversation")) { showsNewConversation = true }
+                }
+                Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -387,66 +448,31 @@ struct SidebarIconHint: ViewModifier {
     }
 }
 
-struct ConnectionView: View {
-    @Bindable var workspace: Workspace
+private struct EmptyWorkspaceComposer: View {
+    @Binding var draft: String
+    @Environment(\.desktopTypography) private var typography
 
     var body: some View {
-        GeometryReader { geometry in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Image(systemName: "point.3.connected.trianglepath.dotted")
-                        .font(.system(size: 36, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(L10n.text("Connect to Aides")).desktopUIFont(.largeTitle, weight: .semibold)
-                        Text(L10n.text("Pair this Mac with the server that holds your conversations and projects."))
-                            .foregroundStyle(.secondary)
-                        LanguagePicker().fixedSize()
-                    }
-                    if LocalService.isBundled {
-                        Button {
-                            Task { await workspace.startLocalService() }
-                        } label: {
-                            Label(L10n.text("Start local server and pair"), systemImage: "desktopcomputer")
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
-                        GridRow {
-                            Text(L10n.text("Server address"))
-                            TextField("https://server.example.net", text: $workspace.address)
-                                .accessibilityLabel(L10n.text("Server address"))
-                        }
-                        GridRow {
-                            Text(L10n.text("Device name"))
-                            TextField("MacBook", text: $workspace.deviceName)
-                                .accessibilityLabel(L10n.text("Device name"))
-                        }
-                        GridRow {
-                            Text(L10n.text("Pairing code"))
-                            SecureField(L10n.text("Pairing code"), text: $workspace.inviteCode)
-                                .accessibilityLabel(L10n.text("Pairing code"))
-                        }
-                    }
-                    .textFieldStyle(.roundedBorder)
-                    HStack(spacing: 12) {
-                        Button(L10n.text("Pair device")) { Task { await workspace.pair() } }
-                            .keyboardShortcut(.defaultAction)
-                            .disabled(workspace.inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        Button(L10n.text("Reconnect")) { Task { await workspace.reconnect() } }
-                        if workspace.isWorking { ProgressView().controlSize(.small) }
-                    }
-                    Text(L10n.text("Create a code in Settings on an already paired Mac, or run AidesServer invite on your server."))
-                        .desktopUIFont(.callout)
+        ChatComposerCard {
+            ChatComposerInput(text: $draft, placeholder: L10n.text("Write a message…"), fontSize: typography.contentSize, send: {})
+                .padding(.vertical, 4)
+                .padding(.horizontal, 3)
+            HStack {
+                Spacer()
+                Button(L10n.text("Choose model")) {}
+                Button {} label: {
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .background(.secondary.opacity(0.12), in: .circle)
                 }
-                .disabled(workspace.isWorking)
-                .frame(maxWidth: 455)
-                .padding(36)
-                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.text("Send"))
             }
+            .disabled(true)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .accessibilityIdentifier("empty-workspace-composer")
     }
 }
 

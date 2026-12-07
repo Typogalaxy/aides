@@ -11,23 +11,33 @@ final class Workspace {
     let toolkitNotifications = ToolkitDesktopNotifications()
     var state = AppState()
     var memories: [MemoryRecord] = []
-    var address = ServerEndpoint.localAddress
-    var deviceName = Host.current().localizedName ?? "Mac"
-    var inviteCode = ""
+    private(set) var address = ServerEndpoint.localAddress
+    let deviceName = Host.current().localizedName ?? "Mac"
     var newInvite: String?
     let isPreview: Bool
     var cloudError: String?
     var error: String?
     var connectionError: String?
+    private(set) var connectionActionError: String?
     var isWorking = false
     var isConnected = false
     var deviceID: UUID?
+    private(set) var isConnectionBusy = true
+    private(set) var workspaceResetRevision = 0
+    private(set) var localServerStatus = "Starting local App Server…"
+    private var connection = WorkspaceConnection(mode: .local)
+    private var hasLoadedConnection = false
+    private let connectionStore = WorkspaceConnectionStore.application
+
+    var isLocalMode: Bool { connection.mode.isLocal }
+    var hasPendingTransition: Bool { connection.transition != nil }
 
     private var activeReplyPreview: ReplyPreview?
     @ObservationIgnored private var replyTask: Task<Void, Never>?
     @ObservationIgnored private var client: ServerClient?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var hasRestored = false
+    @ObservationIgnored private var reconnectTask: Task<Void, Never>?
 
     @ObservationIgnored private var chatGPTStatusTask: Task<Void, Never>?
 
@@ -36,43 +46,213 @@ final class Workspace {
         if preview {
             state = CloudPreviewData.initialState()
             isConnected = true
+            isConnectionBusy = false
+            localServerStatus = "Local App Server is running."
         }
     }
 
     func restore() async {
         guard !isPreview, !hasRestored else { return }
         hasRestored = true
-        address = UserDefaults.standard.string(forKey: "aides.serverAddress") ?? ServerEndpoint.localAddress
-        await perform {
-            let endpoint = try ServerEndpoint(address)
-            guard let credential = try CredentialStore.read(for: endpoint) else { return }
-            try await connect(endpoint, credential: credential)
-        }
+        isConnectionBusy = false
+        await Task { await retryConnection() }.value
     }
 
-    func pair() async {
-        await perform {
-            let endpoint = try ServerEndpoint(address)
-            try await redeem(inviteCode.trimmingCharacters(in: .whitespacesAndNewlines), endpoint: endpoint)
-        }
-    }
-
-    func reconnect() async {
-        await perform {
-            let endpoint = try ServerEndpoint(address)
-            guard let credential = try CredentialStore.read(for: endpoint) else {
-                throw ServerError.response(status: 401, message: "Pair this Mac first.")
+    func retryConnection() async {
+        await connectionOperation {
+            try await loadConnection()
+            let rolledBackLocal = connection.transition?.step == .checkingRemote
+            if hasPendingTransition {
+                try await transition().resume(connection)
             }
-            try await connect(endpoint, credential: credential)
+            if !rolledBackLocal {
+                try await openConfiguredConnection()
+            }
         }
     }
 
-    func startLocalService() async {
-        await perform {
-            let endpoint = try ServerEndpoint(ServerEndpoint.localAddress)
+    func localWorkspaceRequiresConfirmation() async -> Bool? {
+        guard !isPreview, isLocalMode, !hasPendingTransition, !isConnectionBusy, !isWorking else { return nil }
+        var required: Bool?
+        await connectionOperation(reportWhileConnected: true) {
+            try await loadConnection()
+            if isLocalMode {
+                required = try await localWorkspaceHasData(automaticDevice: deviceID)
+            }
+        }
+        return required
+    }
+
+    func switchToLocal() async {
+        guard !hasPendingTransition else { return }
+        await connectionOperation {
+            try await loadConnection()
+            guard case .remote(let oldAddress) = connection.mode else { return }
+            try await transition().leaveRemote(oldAddress, for: .local)
+            try await openConfiguredConnection()
+        }
+    }
+
+    func switchToRemote(address requestedAddress: String, code: String, name: String, confirmed: Bool) async {
+        guard !hasPendingTransition else { return }
+        await connectionOperation(reportWhileConnected: true) {
+            try await loadConnection()
+            let endpoint = try ServerEndpoint(requestedAddress)
+            guard !endpoint.isLoopback else { throw ConnectionChangeError.enterRemoteAddress }
+            let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !code.isEmpty else { throw ConnectionChangeError.enterPairingCode }
+            let target = endpoint.url.absoluteString
+            switch connection.mode {
+            case .local:
+                let localEndpoint = try await configuredLocalEndpoint()
+                let automaticDevice = try CredentialStore.read(for: localEndpoint)?.deviceID
+                let location = try await LocalService.run("workspace-location")
+                try await transition(pairCode: code, name: name, automaticDevice: automaticDevice)
+                    .switchToRemote(fromLocalAt: localEndpoint.url.absoluteString, location: location,
+                                    to: target, confirmed: confirmed)
+                try await connectSavedRemote(endpoint)
+            case .remote(let current):
+                if current != target {
+                    try await transition().leaveRemote(current, for: .remote(target))
+                }
+                let (credential, initial) = try await verifyPairing(code, name: name, endpoint: endpoint) {
+                    try CredentialStore.save($0, for: endpoint)
+                }
+                activate(endpoint, credential: credential, state: initial)
+            }
+        }
+    }
+
+    private func loadConnection() async throws {
+        guard !hasLoadedConnection else { return }
+        if let saved = try connectionStore.load() {
+            connection = saved
+        } else {
+            let legacy = UserDefaults.standard.string(forKey: "aides.serverAddress")
+            let endpoint = legacy.flatMap { try? ServerEndpoint($0) }
+            let mode: WorkspaceServerMode
+            if let endpoint, endpoint.url.absoluteString != ServerEndpoint.localAddress {
+                let local = endpoint.isLoopback ? try? await configuredLocalEndpoint() : nil
+                mode = endpoint.url == local?.url ? .local : .remote(endpoint.url.absoluteString)
+            } else {
+                mode = .local
+            }
+            try persistConnection(WorkspaceConnection(mode: mode))
+        }
+        hasLoadedConnection = true
+        if case .remote(let remote) = connection.mode { address = remote }
+    }
+
+    private func persistConnection(_ next: WorkspaceConnection) throws {
+        try connectionStore.save(next)
+        connection = next
+        if case .remote(let remote) = next.mode { address = remote }
+        UserDefaults.standard.removeObject(forKey: "aides.serverAddress")
+    }
+
+    private func connectionOperation(reportWhileConnected: Bool = false, _ action: () async throws -> Void) async {
+        guard !isPreview, !isConnectionBusy, !isWorking else { return }
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        isConnectionBusy = true
+        connectionActionError = nil
+        let previousConnectionError = connectionError
+        connectionError = nil
+        defer { isConnectionBusy = false }
+        do {
+            try await action()
+        } catch is CancellationError {
+            connectionError = "Connection setup was interrupted. Try again."
+        } catch {
+            if reportWhileConnected && isConnected {
+                connectionActionError = error.localizedDescription
+                connectionError = previousConnectionError
+            } else {
+                connectionError = error.localizedDescription
+            }
+            if (error as? ServerError)?.isUnauthorized != true {
+                scheduleRemoteReconnect()
+            }
+        }
+    }
+
+    private func transition(
+        pairCode: String = "", name: String = "", automaticDevice: UUID? = nil
+    ) -> WorkspaceTransition {
+        WorkspaceTransition(
+            save: { try self.persistConnection($0) },
+            hasLocalData: { try await self.localWorkspaceHasData(automaticDevice: automaticDevice) },
+            stopLocal: { location in
+                self.disconnect()
+                try await self.disableLocalServer(location: location)
+            },
+            startLocal: { try await self.openLocal() },
+            verifyRemote: { address, id in
+                let endpoint = try ServerEndpoint(address)
+                _ = try await self.verifyPairing(pairCode, name: name, endpoint: endpoint) {
+                    try CredentialStore.stage($0, transitionID: id)
+                }
+            },
+            finalizeRemoteCredential: { remote, id in
+                let endpoint = try ServerEndpoint(remote)
+                try CredentialStore.finalize(transitionID: id, for: endpoint)
+            },
+            eraseLocal: { location in
+                _ = try await LocalService.run("erase-workspace", arguments: [location])
+            },
+            clearClient: { try self.clearClientWorkspace(at: $0) },
+            clearSavedRemoteCredential: { try CredentialStore.delete(for: ServerEndpoint($0)) },
+            prepareFreshLocal: { id in
+                _ = try await LocalService.run("prepare-fresh", arguments: [id.uuidString])
+            },
+            discardRemoteCredential: { try CredentialStore.discard(transitionID: $0) }
+        )
+    }
+
+    private func clearClientWorkspace(at oldAddress: String) throws {
+        disconnect()
+        toolkitNotifications.clearWorkspace()
+        workspaceResetRevision += 1
+        try WorkspaceClientData.clear(for: ServerEndpoint(oldAddress))
+    }
+
+    private func localWorkspaceHasData(automaticDevice: UUID?) async throws -> Bool {
+        let arguments = automaticDevice.map { [$0.uuidString] } ?? []
+        return try await LocalService.run("workspace-data", arguments: arguments) != "no"
+    }
+
+    private func configuredLocalEndpoint() async throws -> ServerEndpoint {
+        try await ServerEndpoint(LocalService.run("address"))
+    }
+
+    private func openConfiguredConnection() async throws {
+        switch connection.mode {
+        case .local:
+            try await openLocal()
+        case .remote(let address):
+            try await disableLocalServer()
+            try await connectSavedRemote(ServerEndpoint(address))
+        }
+    }
+
+    private func disableLocalServer(location: String? = nil) async throws {
+        do {
+            _ = try await LocalService.run("stop", arguments: location.map { [$0] } ?? [])
+            localServerStatus = "Local App Server is disabled."
+        } catch {
+            localServerStatus = "Could not disable the local App Server."
+            throw error
+        }
+    }
+
+    private func openLocal() async throws {
+        localServerStatus = "Starting local App Server…"
+        do {
+            let endpoint = try await configuredLocalEndpoint()
+            address = endpoint.url.absoluteString
             _ = try await LocalService.run("start")
-            let service = ServerClient(endpoint: endpoint)
-            try await waitForLocalService(service)
+            try await waitForLocalService(ServerClient(endpoint: endpoint))
+            localServerStatus = "Local App Server is running."
             if let credential = try CredentialStore.read(for: endpoint) {
                 do {
                     try await connect(endpoint, credential: credential)
@@ -82,47 +262,81 @@ final class Workspace {
                 }
             }
             let code = try await LocalService.run("invite")
-            try await redeem(code, endpoint: endpoint)
+            let (credential, initial) = try await verifyPairing(code, name: deviceName, endpoint: endpoint) {
+                try CredentialStore.save($0, for: endpoint)
+            }
+            activate(endpoint, credential: credential, state: initial)
+        } catch {
+            if localServerStatus == "Starting local App Server…" {
+                localServerStatus = "Could not connect to the local App Server."
+            }
+            throw error
+        }
+    }
+
+    private func connectSavedRemote(_ endpoint: ServerEndpoint) async throws {
+        guard let credential = try CredentialStore.read(for: endpoint) else {
+            throw ConnectionChangeError.enterPairingCode
+        }
+        try await connect(endpoint, credential: credential)
+    }
+
+    private func scheduleRemoteReconnect() {
+        guard !isConnected, !hasPendingTransition, case .remote(let address) = connection.mode,
+              let endpoint = try? ServerEndpoint(address),
+              (try? CredentialStore.read(for: endpoint)) != nil else { return }
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, let self else { return }
+            self.reconnectTask = nil
+            await self.retryConnection()
         }
     }
 
     private func waitForLocalService(_ client: ServerClient) async throws {
-        var lastError: Error?
-        for _ in 0..<12 {
+        for _ in 0..<30 {
             try Task.checkCancellation()
             do {
                 let _: HealthResponse = try await client.get(["health"])
                 return
             } catch {
-                lastError = error
                 try await Task.sleep(for: .milliseconds(300))
             }
         }
-        if let lastError { throw lastError }
+        throw ConnectionChangeError.localServiceStillStarting
     }
 
-    private func redeem(_ code: String, endpoint: ServerEndpoint) async throws {
+    private func verifyPairing(
+        _ code: String, name: String, endpoint: ServerEndpoint,
+        save: (AccountCredential) throws -> Void
+    ) async throws -> (AccountCredential, AppState) {
         let service = ServerClient(endpoint: endpoint)
-        let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let credential: AccountCredential = try await service.post(
             ["pair"], body: PairRequest(code: code, name: name.isEmpty ? "Mac" : name)
         )
+        let authenticated = ServerClient(endpoint: endpoint, credential: credential)
         do {
-            try CredentialStore.save(credential, for: endpoint)
+            let initial: AppState = try await authenticated.get(["state"])
+            try save(credential)
+            return (credential, initial)
         } catch {
-            let authenticated = ServerClient(endpoint: endpoint, credential: credential)
             let _: AppState? = try? await authenticated.delete(["devices", credential.deviceID.uuidString])
             throw error
         }
-        try await connect(endpoint, credential: credential)
-        inviteCode = ""
     }
 
     private func connect(_ endpoint: ServerEndpoint, credential: AccountCredential) async throws {
         let service = ServerClient(endpoint: endpoint, credential: credential)
         let initial: AppState = try await service.get(["state"])
+        activate(endpoint, credential: credential, state: initial)
+    }
+
+    private func activate(_ endpoint: ServerEndpoint, credential: AccountCredential, state initial: AppState) {
+        let service = ServerClient(endpoint: endpoint, credential: credential)
         eventTask?.cancel()
         replyTask?.cancel()
+        chatGPTStatusTask?.cancel()
         activeReplyPreview = nil
         toolkitNotifications.stop()
         appshots.stop()
@@ -131,7 +345,6 @@ final class Workspace {
         client = service
         deviceID = credential.deviceID
         address = endpoint.url.absoluteString
-        UserDefaults.standard.set(address, forKey: "aides.serverAddress")
         isConnected = true
         connectionError = nil
         startEvents(using: service)
@@ -140,7 +353,10 @@ final class Workspace {
         computerRelay.start(service)
     }
 
-    func disconnect() {
+    private func disconnect() {
+        chatGPTStatusTask?.cancel()
+        chatGPTStatusTask = nil
+        cloudError = nil
         fileRelay.stop()
         computerRelay.stop()
         appshots.stop()
@@ -157,14 +373,6 @@ final class Workspace {
         newInvite = nil
         isConnected = false
         connectionError = nil
-    }
-
-    func forgetConnection() async {
-        await perform {
-            let endpoint = try ServerEndpoint(address)
-            try CredentialStore.delete(for: endpoint)
-            disconnect()
-        }
     }
 
     private func startEvents(using service: ServerClient) {
@@ -250,7 +458,7 @@ final class Workspace {
     }
 
     private func perform(_ operation: () async throws -> Void) async {
-        guard !isWorking else { return }
+        guard !isWorking, !isConnectionBusy else { return }
         isWorking = true
         error = nil
         defer { isWorking = false }
@@ -373,7 +581,7 @@ final class Workspace {
     }
 
     private func cloudAction(_ operation: () async throws -> Void) async -> Bool {
-        guard !isWorking else { return false }
+        guard !isWorking, !isConnectionBusy else { return false }
         isWorking = true
         cloudError = nil
         defer { isWorking = false }
@@ -729,9 +937,7 @@ struct MemoryRequest: Encodable {
 }
 
 enum LocalService {
-    static var isBundled: Bool { Bundle.main.url(forResource: "aides-service", withExtension: nil) != nil }
-
-    static func run(_ command: String) async throws -> String {
+    static func run(_ command: String, arguments: [String] = []) async throws -> String {
         guard let executable = Bundle.main.url(forResource: "aides-service", withExtension: nil) else {
             throw ServerError.response(status: 404, message: "Use the packaged aides app to start a local server, or start AidesServer manually.")
         }
@@ -739,7 +945,7 @@ enum LocalService {
             let process = Process()
             let output = Pipe()
             process.executableURL = executable
-            process.arguments = [command]
+            process.arguments = [command] + arguments
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice
             try process.run()

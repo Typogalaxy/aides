@@ -66,7 +66,13 @@ struct ChatView: View {
             .padding(.vertical, 13)
             Divider()
 
-            timeline
+            if conversation.messages.isEmpty && conversation.archivedAt == nil {
+                Spacer()
+                composerArea
+                Spacer()
+            } else {
+                timeline
+            }
 
             if let archivedAt = conversation.archivedAt {
                 Divider()
@@ -84,18 +90,8 @@ struct ChatView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
-            } else {
-                if conversation.modelID != nil && selectedModel == nil {
-                    Label(L10n.text("The selected model is unavailable. Choose another model before sending."),
-                          systemImage: "exclamationmark.circle")
-                        .desktopUIFont(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, DesktopSurface.pageInset)
-                        .padding(.top, 8)
-                }
-                composer
+            } else if !conversation.messages.isEmpty {
+                composerArea
             }
         }
         .onChange(of: conversation.id) { _, _ in
@@ -244,33 +240,24 @@ struct ChatView: View {
 
         return ScrollViewReader { scroll in
             ScrollView {
-                if messages.isEmpty {
-                    ContentUnavailableView(
-                        L10n.text("Start the conversation"),
-                        systemImage: conversation.icon,
-                        description: Text(L10n.text("Send a message or assign a background task."))
-                    )
-                    .frame(minHeight: 180)
-                } else {
-                    VStack(alignment: .leading, spacing: 0) {
-                        LazyVStack(alignment: .leading, spacing: 44) {
-                            ForEach(messages) { message in
-                                messageRow(message, isPreview: hasPreview && message.id == preview?.id)
-                            }
-                            if isWaiting {
-                                ThinkingIndicator()
-                            }
-                            if let task = lastReply, let error = task.error, [.waiting, .failed].contains(task.status) {
-                                replyError(task, error: error)
-                            }
+                VStack(alignment: .leading, spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 44) {
+                        ForEach(messages) { message in
+                            messageRow(message, isPreview: hasPreview && message.id == preview?.id)
                         }
-                        Color.clear.frame(height: 1).id("conversation-end")
+                        if isWaiting {
+                            ThinkingIndicator()
+                        }
+                        if let task = lastReply, let error = task.error, [.waiting, .failed].contains(task.status) {
+                            replyError(task, error: error)
+                        }
                     }
-                    .frame(maxWidth: conversationWidth)
-                    .padding(.horizontal, 28)
-                    .padding(.vertical, 34)
-                    .frame(maxWidth: .infinity)
+                    Color.clear.frame(height: 1).id("conversation-end")
                 }
+                .frame(maxWidth: conversationWidth)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 34)
+                .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .onScrollGeometryChange(for: Bool.self) { geometry in
@@ -332,86 +319,88 @@ struct ChatView: View {
         }
     }
 
-    private var composer: some View {
+    private var composerArea: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .trailing, spacing: 10) {
-                if let appshot = workspace.appshots.draft {
-                    HStack {
-                        Button { showsAppshot = true } label: {
-                            Label(L10n.text("Review current window"), systemImage: "macwindow")
-                        }
-                        Text(L10n.text("Local model only")).desktopUIFont(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(L10n.text("Remove")) { workspace.appshots.remove(appshot.id) }
+            if conversation.modelID != nil && selectedModel == nil {
+                Label(L10n.text("The selected model is unavailable. Choose another model before sending."),
+                      systemImage: "exclamationmark.circle")
+                    .desktopUIFont(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: conversationWidth, alignment: .leading)
+                    .padding(.horizontal, DesktopSurface.pageInset)
+                    .padding(.top, 8)
+            }
+            composer
+        }
+    }
+
+    private var composer: some View {
+        ChatComposerCard {
+            if let appshot = workspace.appshots.draft {
+                HStack {
+                    Button { showsAppshot = true } label: {
+                        Label(L10n.text("Review current window"), systemImage: "macwindow")
                     }
+                    Text(L10n.text("Local model only")).desktopUIFont(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(L10n.text("Remove")) { workspace.appshots.remove(appshot.id) }
                 }
-                if let error = workspace.appshots.error {
-                    Text(L10n.error(error)).desktopUIFont(.caption).foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if !draftAttachments.isEmpty {
-                    draftAttachmentList
-                    if workspace.appshots.draft != nil {
-                        Text(L10n.text("Remove the window attachment or the selected files before sending."))
-                            .desktopUIFont(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                if (!draftAttachments.isEmpty || workspace.appshots.draft != nil) && selectedModel?.kind != .ollama {
-                    Text(L10n.text("Choose a local Ollama model to send attachments."))
+            }
+            if let error = workspace.appshots.error {
+                Text(L10n.error(error)).desktopUIFont(.caption).foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !draftAttachments.isEmpty {
+                draftAttachmentList
+                if workspace.appshots.draft != nil {
+                    Text(L10n.text("Remove the window attachment or the selected files before sending."))
                         .desktopUIFont(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                let prompt = L10n.text("Message \(chatTitle(conversation))…")
-                ChatComposerInput(text: $draft, placeholder: prompt, fontSize: typography.contentSize, send: sendDraft)
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 3)
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        attachmentMenu
-                        composerSelections
-                        Spacer(minLength: 8)
-                        modelPicker(compact: false)
-                        sendButton
-                    }
-                    HStack {
-                        attachmentMenu
-                        if showsComposerSelections {
-                            Menu {
-                                composerSelections
-                            } label: {
-                                Label(L10n.text("Message options"), systemImage: "slider.horizontal.3")
-                                    .labelStyle(.iconOnly)
-                            }
-                            .help(L10n.text("Message options"))
-                            .accessibilityLabel(L10n.text("Message options"))
-                        }
-                        Spacer(minLength: 8)
-                        modelPicker(compact: true)
-                        sendButton
-                    }
-                }
-                if selectedModel?.kind == .chatGPT {
-                    HStack(spacing: 8) {
-                        Text(L10n.text("Using ChatGPT plan")).foregroundStyle(.secondary)
-                        Link(L10n.text("Manage usage"), destination: ChatGPTLinks.usage)
-                    }
+            }
+            if (!draftAttachments.isEmpty || workspace.appshots.draft != nil) && selectedModel?.kind != .ollama {
+                Text(L10n.text("Choose a local Ollama model to send attachments."))
                     .desktopUIFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            let prompt = L10n.text("Message \(chatTitle(conversation))…")
+            ChatComposerInput(text: $draft, placeholder: prompt, fontSize: typography.contentSize, send: sendDraft)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 3)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    attachmentMenu
+                    composerSelections
+                    Spacer(minLength: 8)
+                    modelPicker(compact: false)
+                    sendButton
+                }
+                HStack {
+                    attachmentMenu
+                    if showsComposerSelections {
+                        Menu {
+                            composerSelections
+                        } label: {
+                            Label(L10n.text("Message options"), systemImage: "slider.horizontal.3")
+                                .labelStyle(.iconOnly)
+                        }
+                        .help(L10n.text("Message options"))
+                        .accessibilityLabel(L10n.text("Message options"))
+                    }
+                    Spacer(minLength: 8)
+                    modelPicker(compact: true)
+                    sendButton
                 }
             }
-            .padding(12)
-            .background(.background, in: .rect(cornerRadius: 16))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(.separator, lineWidth: 1)
-                    .allowsHitTesting(false)
+            if selectedModel?.kind == .chatGPT {
+                HStack(spacing: 8) {
+                    Text(L10n.text("Using ChatGPT plan")).foregroundStyle(.secondary)
+                    Link(L10n.text("Manage usage"), destination: ChatGPTLinks.usage)
+                }
+                .desktopUIFont(.caption)
             }
-            .frame(maxWidth: conversationWidth)
-            .padding(.horizontal, 28)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-            .frame(maxWidth: .infinity)
         }
     }
 
@@ -597,7 +586,8 @@ struct ChatView: View {
     }
 
     private var canSendDraft: Bool {
-        !workspace.isWorking && !isPickingFiles && !draft.trimmed.isEmpty &&
+        workspace.isConnected && !workspace.isConnectionBusy && workspace.connectionError == nil &&
+            !workspace.isWorking && !isPickingFiles && !draft.trimmed.isEmpty &&
             selectedModel != nil && (draftAttachments.isEmpty || canPickFiles) &&
             (workspace.appshots.draft == nil || (selectedModel?.kind == .ollama && draftAttachments.isEmpty))
     }
@@ -624,6 +614,26 @@ struct ChatView: View {
                 if toolkitMailAccountID == mailAccount { toolkitMailAccountID = nil }
             }
         }
+    }
+}
+
+struct ChatComposerCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 10, content: content)
+            .padding(12)
+            .background(.background, in: .rect(cornerRadius: 16))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(.separator, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .frame(maxWidth: 736)
+            .padding(.horizontal, 28)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity)
     }
 }
 

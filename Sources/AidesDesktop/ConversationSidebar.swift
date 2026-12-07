@@ -5,6 +5,7 @@ struct ConversationSidebar: View {
     let conversations: [Conversation]
     let projects: [Project]
     @Binding var selection: UUID?
+    let canCreateConversation: Bool
     let newConversation: () -> Void
 
     @ViewState private var query = ""
@@ -55,6 +56,7 @@ struct ConversationSidebar: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
+            .disabled(!canCreateConversation)
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .padding(.horizontal, 10)
             .padding(.bottom, 12)

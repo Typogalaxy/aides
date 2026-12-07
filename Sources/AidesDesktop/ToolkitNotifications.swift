@@ -52,6 +52,14 @@ final class ToolkitDesktopNotifications {
         seenIDs.removeAll()
     }
 
+    func clearWorkspace() {
+        stop()
+        guard isAvailable else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
+
     func receive(_ next: AppState, after previous: AppState) {
         guard isEnabled, isAvailable, next.revision > previous.revision else { return }
         let oldThreads = Dictionary(uniqueKeysWithValues: previous.threads.map { ($0.id, $0) })

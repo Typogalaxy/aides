@@ -1,4 +1,11 @@
 {
+  "The saved server switch could not be recovered.": "无法恢复已保存的服务器切换。",
+  "Confirm permanent deletion of the local workspace before switching.": "切换前请确认永久删除本机工作区。",
+  "Enter a pairing code from the server Mac.": "请输入服务器 Mac 生成的配对码。",
+  "Enter the HTTPS address of another device.": "请输入另一台设备的 HTTPS 地址。",
+  "The local App Server did not become ready. Try again.": "本机 App Server 尚未就绪，请重试。",
+  "Connection setup was interrupted. Try again.": "连接设置中断，请重试。",
+  "Use the packaged aides app to start a local server, or start AidesServer manually.": "请使用打包后的 Aides 应用启动本机 App Server。",
   "A Toolkit mail grant requires a local analysis Worker.": "工具箱邮件授权需要本地分析助手。",
   "A participating device was revoked.": "一台参与任务的设备已被撤销授权。",
   "A protected repository token is required for this action.": "此操作需要受保护的仓库令牌。",
