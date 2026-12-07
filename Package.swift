@@ -35,6 +35,7 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "AidesDesktop", dependencies: desktopDependencies, resources: [.process("Resources")]),
+        .testTarget(name: "AidesDesktopTests", dependencies: ["AidesDesktop"]),
         .testTarget(name: "AidesCoreTests", dependencies: ["AidesCore"]),
         .testTarget(name: "AidesExecutionTests", dependencies: ["AidesExecution"]),
         .testTarget(name: "AidesServerTests", dependencies: ["AidesServer", "AidesCore", "AidesExecution"])

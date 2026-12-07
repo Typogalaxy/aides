@@ -5,6 +5,11 @@ struct ServerEndpoint: Sendable {
     static let localAddress = "http://127.0.0.1:8317"
 
     let url: URL
+    var isLoopback: Bool {
+        Self.loopbackHosts.contains(url.host?.lowercased() ?? "")
+    }
+
+    private static let loopbackHosts = ["localhost", "127.0.0.1", "::1", "[::1]"]
 
     init(_ address: String) throws {
         guard var components = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -17,7 +22,7 @@ struct ServerEndpoint: Sendable {
               components.path.isEmpty || components.path == "/"
         else { throw ServerError.invalidAddress }
 
-        let loopback = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+        let loopback = Self.loopbackHosts.contains(host)
         guard components.scheme == "https" || (components.scheme == "http" && loopback) else {
             throw ServerError.insecureAddress
         }
@@ -181,6 +186,26 @@ enum CredentialStore {
     static func delete(for endpoint: ServerEndpoint) throws {
         try store.delete(account: endpoint.url.absoluteString)
     }
+
+    static func stage(_ credential: AccountCredential, transitionID: UUID) throws {
+        try store.save(JSONEncoder().encode(credential), account: stagingAccount(transitionID))
+    }
+
+    static func finalize(transitionID: UUID, for endpoint: ServerEndpoint) throws {
+        let account = stagingAccount(transitionID)
+        if let data = try store.read(account: account) {
+            try store.save(data, account: endpoint.url.absoluteString)
+            try store.delete(account: account)
+        }
+    }
+
+    static func discard(transitionID: UUID) throws {
+        try store.delete(account: stagingAccount(transitionID))
+    }
+
+    private static func stagingAccount(_ id: UUID) -> String {
+        "pending-switch:\(id.uuidString)"
+    }
 }
 
 struct LocalKeychain {
@@ -218,7 +243,18 @@ struct LocalKeychain {
     }
 
     func delete(account: String) throws {
-        let status = SecItemDelete(item(account: account) as CFDictionary)
+        try delete(matching: item(account: account))
+    }
+
+    func deleteAll() throws {
+        try delete(matching: [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service
+        ])
+    }
+
+    private func delete(matching query: [String: Any]) throws {
+        let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw ServerError.keychain(status)
         }
