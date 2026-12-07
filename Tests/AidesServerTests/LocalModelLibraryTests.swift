@@ -12,10 +12,10 @@ struct LocalModelLibraryTests {
         #expect(first.nextPage == 2)
         #expect(first.models.first?.variants.count == 2)
         let second = LocalModelCatalog.page(query: "", page: 2)
-        #expect(second.models.map(\.id) == ["qwen3.8-27b"])
+        #expect(second.models.map(\.id) == ["qwen4-35b-a3b"])
         #expect(second.nextPage == nil)
         #expect(LocalModelCatalog.page(query: "SmolVLM", page: 1).models.isEmpty)
-        #expect(LocalModelCatalog.page(query: "qwen3.8 27b", page: 1).models.first?.id == "qwen3.8-27b")
+        #expect(LocalModelCatalog.page(query: "qwen4 35b", page: 1).models.first?.id == "qwen4-35b-a3b")
         #expect(LocalModelCatalog.page(query: "", page: Int.max).models.isEmpty)
     }
 
