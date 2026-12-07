@@ -183,13 +183,6 @@ struct WorkspaceView: View {
                 .scrollContentBackground(.hidden)
                 .background(DesktopSurface.content(in: colorScheme))
             }
-            .overlay(alignment: .topLeading) {
-                if page == .conversations {
-                    sidebarToggle
-                        .padding(.leading, 80)
-                        .padding(.top, 3)
-                }
-            }
         }
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: workspace.state.threads.map(\.id), initial: true) { _, ids in
@@ -217,6 +210,9 @@ struct WorkspaceView: View {
 
     private var navigationRail: some View {
         VStack(spacing: 8) {
+            if page == .conversations {
+                sidebarToggle
+            }
             ForEach(WorkspacePage.allCases) { destination in
                 destinationButton(destination)
                     .disabled(workspace.isPreview && destination != .conversations)
@@ -258,7 +254,8 @@ struct WorkspaceView: View {
     private var sidebarToggle: some View {
         railButton(
             L10n.text("Toggle sidebar"),
-            icon: "sidebar.left"
+            icon: "sidebar.left",
+            iconStyle: .callout
         ) {
             showsConversationSidebar.toggle()
         }
@@ -291,11 +288,12 @@ struct WorkspaceView: View {
         _ title: String,
         icon: String,
         highlighted: Bool = false,
+        iconStyle: DesktopTypography.UIStyle = .title3,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .desktopUIFont(.title3, weight: .medium)
+                .desktopUIFont(iconStyle, weight: .medium)
                 .foregroundStyle(.primary)
                 .frame(width: 36, height: 35)
                 .background(highlighted ? DesktopSurface.selection : .clear, in: .rect(cornerRadius: 9))
