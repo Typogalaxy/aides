@@ -1,7 +1,7 @@
 # Computer Use on macOS
 
 Start a task from the conversation menu or Settings → Toolkit → Desktop.
-Select a local Ollama model, the paired target Mac, and the apps it may use.
+Select a downloaded local MLX model, the paired target Mac, and the apps it may use.
 The target Mac presents the request and grants that task access. It may also
 remember an exact app scope for the same paired requester and mode. You can
 forget that grant in the Desktop pane, and resumed tasks require fresh
@@ -9,7 +9,7 @@ approval. Both Macs can see progress. The target handles app interaction, and th
 runs the local model and coordinates the steps.
 
 Grant macOS Accessibility access to use native controls. Grant Screen
-Recording only if you want window images. Image tasks need an Ollama model
+Recording only if you want window images. Image tasks need a local MLX model
 that accepts images. A text-only task can work from the accessibility tree.
 Aides captures a single window and withholds images when it cannot verify
 the window, selected controls or protected content.
@@ -44,14 +44,14 @@ front, press Control–Option–Shift–A, then review the captured content in
 Aides. The shortcut can include a window screenshot if you enable images.
 Remove the capture from the draft if you do not need it.
 
-The selected capture goes to the local Ollama model for a single reply.
+The selected capture goes to a vision-capable local MLX model for a single reply.
 Aides records that a window was attached in chat history. The captured
 pixels and extracted text are held temporarily for processing. A captured
 window does not authorize Computer Use or future app access.
 
 ## Verify an interactive session
 
-Use throwaway files and a local Ollama profile. A paired-device integration
+Use throwaway files and a downloaded local MLX model. A paired-device integration
 fixture checks permission, visible steps, recovery and local model payloads
 without operating real apps. Native macOS permissions and app-specific UI
 behavior require a signed-in Mac for verification.

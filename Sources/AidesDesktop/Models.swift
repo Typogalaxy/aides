@@ -38,7 +38,8 @@ extension ModelProfile {
 extension ProviderKind {
     var label: String {
         switch self {
-        case .ollama: L10n.text("Ollama (local)")
+        case .mlx: "MLX"
+        case .ollama: L10n.text("Ollama (legacy)")
         case .openAI: "OpenAI API"
         case .chatGPT: L10n.text("ChatGPT subscription")
         case .claude: "Claude API"
@@ -53,14 +54,6 @@ extension ProviderKind {
         }
     }
 
-    var suggestedEndpoint: String {
-        switch self {
-        case .ollama: "http://127.0.0.1:11434"
-        case .openAI: "https://api.openai.com/v1"
-        case .claude: "https://api.anthropic.com/v1"
-        default: ""
-        }
-    }
 }
 
 extension AppState {

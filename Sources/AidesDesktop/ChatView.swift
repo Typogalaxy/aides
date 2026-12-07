@@ -322,7 +322,9 @@ struct ChatView: View {
     private var composerArea: some View {
         VStack(spacing: 0) {
             if conversation.modelID != nil && selectedModel == nil {
-                Label(L10n.text("The selected model is unavailable. Choose another model before sending."),
+                let legacy = workspace.state.models.contains { $0.id == conversation.modelID && $0.needsMLXReplacement }
+                Label(legacy ? L10n.text("Choose an MLX model to replace the previous local model.") :
+                    L10n.text("The selected model is unavailable. Choose another model before sending."),
                       systemImage: "exclamationmark.circle")
                     .desktopUIFont(.callout)
                     .foregroundStyle(.secondary)
@@ -359,8 +361,14 @@ struct ChatView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            if (!draftAttachments.isEmpty || workspace.appshots.draft != nil) && selectedModel?.kind != .ollama {
-                Text(L10n.text("Choose a local Ollama model to send attachments."))
+            if workspace.appshots.draft != nil && selectedModel?.acceptsLocalImages != true {
+                Text(L10n.text("Choose a local model with image input to send a window."))
+                    .desktopUIFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !draftAttachments.isEmpty && selectedModel?.supportsLocalFiles != true {
+                Text(L10n.text("Choose an available local model to send files or folders."))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -489,8 +497,12 @@ struct ChatView: View {
                 Link(L10n.text("Manage ChatGPT plan usage"), destination: ChatGPTLinks.usage)
             }
             if task.status == .waiting, conversation.archivedAt == nil {
-                Button(L10n.text("Retry reply")) { Task { await workspace.resume(task.id) } }
-                    .disabled(workspace.isWorking)
+                if workspace.state.models.contains(where: { $0.id == task.modelID && $0.needsMLXReplacement }) {
+                    MLXReplacementMenu(workspace: workspace, section: "tasks", id: task.id)
+                } else {
+                    Button(L10n.text("Retry reply")) { Task { await workspace.resume(task.id) } }
+                        .disabled(workspace.isWorking)
+                }
             }
         }
         .desktopUIFont(.callout)
@@ -536,13 +548,13 @@ struct ChatView: View {
             .frame(minWidth: 180)
             .disabled(!canPickFiles)
             .help(canPickFiles ? L10n.text("Choose local files or folders") :
-                L10n.text("Select a local Ollama model and clear any window, Toolkit folder, or mail selection."))
+                L10n.text("Select a local model and clear any window, Toolkit folder, or mail selection."))
         }
     }
 
     private var canPickFiles: Bool {
         workspace.appshots.draft == nil && toolkitResourceID == nil && toolkitMailAccountID == nil &&
-            selectedModel?.kind == .ollama
+            selectedModel?.supportsLocalFiles == true
     }
 
     private var draftAttachmentList: some View {
@@ -589,7 +601,7 @@ struct ChatView: View {
         workspace.isConnected && !workspace.isConnectionBusy && workspace.connectionError == nil &&
             !workspace.isWorking && !isPickingFiles && !draft.trimmed.isEmpty &&
             selectedModel != nil && (draftAttachments.isEmpty || canPickFiles) &&
-            (workspace.appshots.draft == nil || (selectedModel?.kind == .ollama && draftAttachments.isEmpty))
+            (workspace.appshots.draft == nil || (selectedModel?.acceptsLocalImages == true && draftAttachments.isEmpty))
     }
 
     private func sendDraft() {

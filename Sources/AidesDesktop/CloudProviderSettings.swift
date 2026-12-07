@@ -4,6 +4,16 @@ import SwiftUI
 
 extension CloudProvider {
     var displayLabel: String { name }
+
+    var modelSeries: String {
+        switch self {
+        case .openAI: "GPT / ChatGPT"
+        case .xAI: "Grok"
+        case .anthropic: "Claude"
+        case .google: "Gemini"
+        case .deepSeek, .qwen, .miniMax: name
+        }
+    }
 }
 
 extension CloudConnectionMethod {
@@ -78,7 +88,7 @@ struct CloudProviderSettings: View {
     var body: some View {
         Section {
             if let error = workspace.cloudError, dialog == nil {
-                CloudInlineError(message: error)
+                ModelSettingsError(message: error)
             }
             if connections.isEmpty {
                 Text(L10n.text("Add a cloud provider to make its models available for conversations."))
@@ -97,17 +107,9 @@ struct CloudProviderSettings: View {
                 legacyConnections
             }
         } header: {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(L10n.text("Cloud Providers")).desktopUIFont(.headline)
-                Spacer(minLength: 8)
-                Button {
-                    workspace.cloudError = nil
-                    dialog = .add
-                } label: {
-                    Label(L10n.text("Add Models"), systemImage: "plus")
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("cloud-add-models")
+            ModelsSectionHeading(title: L10n.text("Cloud Models"), accessibilityID: "cloud-add-models") {
+                workspace.cloudError = nil
+                dialog = .add
             }
         }
         .confirmationDialog(
@@ -128,8 +130,8 @@ struct CloudProviderSettings: View {
     private func providerGroup(_ provider: CloudProvider, connections: [CloudConnection]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 9) {
-                CloudProviderLogo(provider: provider)
-                Text(provider.displayLabel).desktopUIFont(.body, weight: .semibold)
+                CloudSeriesLogo(provider: provider)
+                CloudSeriesTitle(provider: provider, prominence: .body)
             }
             .accessibilityAddTraits(.isHeader)
             ForEach(connections) { connection in
@@ -234,7 +236,6 @@ struct CloudProviderModal: View {
     let workspace: Workspace
     let dialog: CloudProviderDialog
     let dismiss: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
     @ViewState private var provider: CloudProvider?
     @ViewState private var method: CloudConnectionMethod?
@@ -260,51 +261,42 @@ struct CloudProviderModal: View {
     private var subscription: CloudConnection? { connections.first { $0.method == .chatGPTSubscription } }
 
     var body: some View {
-        GeometryReader { geometry in
-            let cardWidth = max(1, min(575, geometry.size.width - 36))
+        ModelsModalCard(preferredHeight: { cardWidth in
             let initialChooserHeight: CGFloat = cardWidth < 476 ? 405 : 365
-            let preferredHeight: CGFloat = dialog.replacing ? 340 : (provider == nil ? initialChooserHeight : 515)
-            ZStack {
-                DesktopSurface.modalBackdrop(in: colorScheme)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: close)
-                    .accessibilityHidden(true)
-
-                VStack(spacing: 0) {
-                    header
-                    Divider()
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
-                            if dialog.replacing, let provider {
-                                HStack(spacing: 9) {
-                                    CloudProviderLogo(provider: provider)
-                                    Text(provider.displayLabel).desktopUIFont(.headline)
-                                }
-                            } else {
-                                providerPicker
+            return dialog.replacing ? 340 : (provider == nil ? initialChooserHeight : 515)
+        }, dismiss: close) {
+            VStack(spacing: 0) {
+                header
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if dialog.replacing, let provider {
+                            HStack(spacing: 9) {
+                                CloudSeriesLogo(provider: provider)
+                                CloudSeriesTitle(provider: provider, prominence: .headline)
                             }
-                            if let provider {
-                                methodPicker(for: provider)
-                            }
-                            if let method {
-                                connectionForm(for: method)
-                            }
-                            if let error = workspace.cloudError {
-                                CloudInlineError(message: error)
-                            }
+                        } else {
+                            providerPicker
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(20)
+                        if let provider {
+                            methodPicker(for: provider)
+                        }
+                        if let method {
+                            connectionForm(for: method)
+                        }
+                        if let error = workspace.cloudError {
+                            ModelSettingsError(message: error)
+                        }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    Divider()
-                    footer
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
                 }
-                .frame(width: cardWidth)
-                .frame(height: max(1, min(preferredHeight, geometry.size.height - 36)))
-                .desktopModalCard(in: colorScheme)
-                .accessibilityIdentifier("cloud-provider-modal")
+                .scrollBounceBehavior(.basedOnSize)
+                Divider()
+                footer
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("cloud-provider-modal")
         }
         .onExitCommand(perform: close)
         .onChange(of: subscription?.id) { _, id in
@@ -350,10 +342,8 @@ struct CloudProviderModal: View {
                         selectProvider(item)
                     } label: {
                         HStack(spacing: 8) {
-                            CloudProviderLogo(provider: item)
-                            Text(item.displayLabel)
-                                .desktopUIFont(.callout, weight: .medium)
-                                .fixedSize(horizontal: false, vertical: true)
+                            CloudSeriesLogo(provider: item)
+                            CloudSeriesTitle(provider: item, prominence: .callout)
                             Spacer(minLength: 0)
                             if provider == item {
                                 Image(systemName: "checkmark").imageScale(.small)
@@ -495,18 +485,63 @@ struct CloudProviderModal: View {
     }
 }
 
-private struct CloudInlineError: View {
-    let message: String
+struct ModelsSectionHeading: View {
+    let title: String
+    let accessibilityID: String
+    let add: () -> Void
 
     var body: some View {
-        Label(L10n.error(message), systemImage: "exclamationmark.circle")
-            .desktopUIFont(.callout)
-            .foregroundStyle(.red)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title).desktopUIFont(.headline)
+            Spacer(minLength: 8)
+            Button(action: add) {
+                Label(L10n.text("Add Models"), systemImage: "plus")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier(accessibilityID)
+        }
     }
 }
 
-private struct CloudProviderLogo: View {
+struct ModelsModalCard<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let preferredHeight: (CGFloat) -> CGFloat
+    let dismiss: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GeometryReader { geometry in
+            let cardWidth = max(1, min(575, geometry.size.width - 36))
+            let cardHeight = max(1, min(preferredHeight(cardWidth), geometry.size.height - 36))
+            ZStack {
+                DesktopSurface.modalBackdrop(in: colorScheme)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: dismiss)
+                    .accessibilityHidden(true)
+                content()
+                    .frame(width: cardWidth, height: cardHeight)
+                    .desktopModalCard(in: colorScheme)
+            }
+        }
+    }
+}
+
+private struct CloudSeriesTitle: View {
+    let provider: CloudProvider
+    let prominence: DesktopTypography.UIStyle
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(provider.modelSeries).desktopUIFont(prominence, weight: .semibold)
+            if provider.name != provider.modelSeries {
+                Text(provider.name).desktopUIFont(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct CloudSeriesLogo: View {
     let provider: CloudProvider
 
     var body: some View {
@@ -517,26 +552,24 @@ private struct CloudProviderLogo: View {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
-                    .scaleEffect(provider == .openAI ? 1.8 : 1)
-                    .frame(width: provider == .xAI ? 22 : 18, height: 17)
-                    .clipped()
+                    .frame(width: 19, height: 19)
             } else {
                 Text(monogram)
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(Color(red: 0.22, green: 0.24, blue: 0.31))
             }
         }
-        .frame(width: 27, height: 27)
+        .frame(width: 29, height: 29)
         .accessibilityHidden(true)
     }
 
     private var monogram: String {
         switch provider {
-        case .openAI: "O"
-        case .xAI: "x"
-        case .anthropic: "A"
-        case .google: "G"
-        case .deepSeek: "D"
+        case .openAI: "GPT"
+        case .xAI: "GR"
+        case .anthropic: "C"
+        case .google: "GE"
+        case .deepSeek: "DS"
         case .qwen: "Q"
         case .miniMax: "M"
         }
@@ -548,8 +581,7 @@ private struct CloudProviderLogo: View {
         let resources = packaged ?? Bundle.module
         return Dictionary(uniqueKeysWithValues: CloudProvider.allCases.compactMap { provider in
             let fileName = "provider-\(provider.displayLabel.lowercased())"
-            let ext = provider == .xAI ? "svg" : "png"
-            guard let file = resources.url(forResource: fileName, withExtension: ext),
+            guard let file = resources.url(forResource: fileName, withExtension: "png"),
                   let image = NSImage(contentsOf: file) else { return nil }
             return (provider, image)
         })

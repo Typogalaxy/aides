@@ -1,4 +1,12 @@
 {
+  "Choose an MLX model to replace the previous local model.": "需要选择 MLX 模型替换旧本地模型。",
+  "Choose MLX model": "选择 MLX 模型",
+  "Download a local model in Settings first.": "请先在设置中下载本地模型。",
+  "Choose a local model with image input to send a window.": "发送窗口快照前请选择支持图像输入的本地模型。",
+  "Choose an available local model to send files or folders.": "发送文件或文件夹前请选择可用的本地模型。",
+  "Choose a local model that accepts images.": "请选择支持图像输入的本地模型。",
+  "Download a local model in Settings to run desktop tasks.": "请先在设置中下载本地模型，再运行桌面任务。",
+  "Select a local model and clear any window, Toolkit folder, or mail selection.": "请选择本地模型，并清除已选的窗口、工具箱文件夹或邮件账户。",
   "Server & Devices": "服务器与设备",
   "Starting the local server…": "正在启动本机后台…",
   "Connecting to the workspace…": "正在连接工作区…",

@@ -1,9 +1,9 @@
-Provider artwork identifies supported inference endpoints in model settings.
+Series artwork identifies supported model families in model settings.
 All names and artwork are the property of their respective owners.
 
 OpenAI Blossom: OpenAI's original black PNG from https://openai.com/brand/
-xAI: SpaceX Super Intelligence's original black symbol from https://spacexsi.com/brand
 DeepSeek: website icon from https://www.deepseek.com/favicon.ico (converted to PNG)
 Qwen: website icon from https://chat.qwen.ai/ (served by Alibaba Cloud)
 
-Anthropic, Google, and MiniMax are presented with typeset initials.
+Grok, Claude, Gemini, and MiniMax use typeset series initials when distributable
+official family artwork is unavailable.

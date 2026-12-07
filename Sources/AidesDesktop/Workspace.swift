@@ -467,7 +467,7 @@ final class Workspace {
         catch { self.error = error.localizedDescription }
     }
 
-    private func authenticated() throws -> ServerClient {
+    func authenticated() throws -> ServerClient {
         guard let client else {
             throw ServerError.response(status: 401, message: "Pair this Mac with an aides server first.")
         }
@@ -770,6 +770,23 @@ final class Workspace {
         await perform { try await update(["tasks", id.uuidString, "resume"], EmptyRequest()) }
     }
 
+    func rebindLegacyModel(section: String, id: UUID, modelID: UUID) async {
+        await perform {
+            try await update([section, id.uuidString, "model"], ChatModelSelection(modelID: modelID))
+        }
+    }
+
+    func configureLocalModel(id: UUID, contextLength: Int?, keepLoaded: Bool?) async -> Bool {
+        var saved = false
+        await perform {
+            try await update(["local-models", "profile"], LocalModelProfileForm(
+                id: id, contextLength: contextLength, keepLoaded: keepLoaded
+            ))
+            saved = true
+        }
+        return saved
+    }
+
     func cancel(_ taskID: UUID) async {
         await perform { try await update(["tasks", taskID.uuidString, "cancel"], EmptyRequest()) }
     }
@@ -792,15 +809,6 @@ final class Workspace {
         var saved = false
         await perform {
             try await update(["settings"], ReplyPreferenceRequest(preference: preference))
-            saved = true
-        }
-        return saved
-    }
-
-    func addModel(_ request: ModelRequest) async -> Bool {
-        var saved = false
-        await perform {
-            try await update(["models"], request)
             saved = true
         }
         return saved
@@ -920,12 +928,10 @@ struct ScheduleRequest: Encodable {
     let firstRun: Date
 }
 
-struct ModelRequest: Encodable {
-    let name: String
-    let kind: String
-    let endpoint: String
-    let model: String
-    let apiKey: String?
+private struct LocalModelProfileForm: Encodable {
+    let id: UUID
+    let contextLength: Int?
+    let keepLoaded: Bool?
 }
 
 struct MemoryRequest: Encodable {

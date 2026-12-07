@@ -53,14 +53,14 @@ enum L10n {
 
     static func lookup(_ key: String) -> String {
         guard DesktopLocalization.shared.language.resolved == .simplifiedChinese else { return key }
-        return chinese[key] ?? chineseErrors[key] ?? key
+        return chineseModels[key] ?? chinese[key] ?? chineseErrors[key] ?? key
     }
 
     /// Translates app-defined errors from current and older servers. Unrecognized
     /// provider messages and other data remain available in their original form.
     static func error(_ message: String) -> String {
         guard DesktopLocalization.shared.language.resolved == .simplifiedChinese else { return message }
-        if let translated = chineseErrors[message] ?? chinese[message] { return translated }
+        if let translated = chineseModels[message] ?? chineseErrors[message] ?? chinese[message] { return translated }
         let range = NSRange(message.startIndex..., in: message)
         for template in errorTemplates {
             guard let match = template.pattern.firstMatch(in: message, range: range) else { continue }
@@ -75,6 +75,7 @@ enum L10n {
     private static let placeholder = try! NSRegularExpression(pattern: #"\[\[([1-9][0-9]*)\]\]"#)
     private static let chinese = load("zh-Hans")
     private static let chineseErrors = load("Errors.zh-Hans")
+    private static let chineseModels = load("Models.zh-Hans")
     private static let errorTemplates: [ErrorTemplate] = chineseErrors.keys.sorted {
         $0.count == $1.count ? $0 < $1 : $0.count > $1.count
     }.compactMap { key in

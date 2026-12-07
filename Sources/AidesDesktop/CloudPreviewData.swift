@@ -8,7 +8,9 @@ enum CloudPreviewData {
     static func initialState() -> AppState {
         var state = AppState()
         let local = ModelProfile(
-            name: "Local example", kind: .ollama, endpoint: "http://127.0.0.1:11434", model: "local-example"
+            name: LocalModelLibraryPreview.installation.modelName, kind: .mlx, endpoint: "",
+            model: LocalModelLibraryPreview.variant.id, supportsVision: false, downloadAvailable: true,
+            contextLength: 32_768
         )
         state.models.append(local)
         state.settings.defaultModelID = local.id

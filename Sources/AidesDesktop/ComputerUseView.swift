@@ -342,13 +342,16 @@ struct NewComputerUseSheet: View {
         return remoteApps.split { $0 == "," || $0.isWhitespace }.map(String.init)
     }
 
-    private var localModels: [ModelProfile] { workspace.state.models.filter { $0.kind == .ollama } }
+    private var localModels: [ModelProfile] { workspace.state.models.filter(\.supportsLocalReview) }
+    private var selectedProfile: ModelProfile? {
+        localModels.first { $0.id == (modelID ?? workspace.state.settings.defaultModelID) }
+    }
 
     private var canStart: Bool {
         let task = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
         return deviceID != nil && (1...5).contains(appIDs.count) && Set(appIDs).count == appIDs.count &&
             appIDs.allSatisfy(ComputerApp.isEligible) && (1...2_000).contains(task.count) &&
-            localModels.contains(where: { $0.id == (modelID ?? workspace.state.settings.defaultModelID) })
+            selectedProfile != nil && (!includeImages || selectedProfile?.acceptsLocalImages == true)
     }
 
     var body: some View {
@@ -398,12 +401,12 @@ struct NewComputerUseSheet: View {
                 TextField(L10n.text("Task"), text: $instruction, prompt: Text(L10n.text("Describe the result you want")), axis: .vertical)
                     .lineLimit(3...6)
                 Toggle(L10n.text("Share window snapshots with the local model"), isOn: $includeImages)
-                if includeImages {
-                    Text(L10n.text("Choose an Ollama model that accepts images."))
+                if includeImages && selectedProfile?.acceptsLocalImages != true {
+                    Text(L10n.text("Choose a local model that accepts images."))
                         .desktopUIFont(.caption).foregroundStyle(.secondary)
                 }
                 if localModels.isEmpty {
-                    Text(L10n.text("Configure a local Ollama model in Settings to run desktop tasks."))
+                    Text(L10n.text("Download a local model in Settings to run desktop tasks."))
                         .desktopUIFont(.caption).foregroundStyle(.secondary)
                 }
                 if let error = workspace.computerRelay.error {

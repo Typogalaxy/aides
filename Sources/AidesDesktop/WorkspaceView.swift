@@ -35,6 +35,10 @@ struct WorkspaceView: View {
     @ViewState private var showsNewConversation = false
     @ViewState private var showsConversationSidebar = true
     @ViewState private var cloudDialog: CloudProviderDialog?
+    @ViewState private var showsLocalCatalog = false
+    @ViewState private var localModels = LocalModelLibrary()
+
+    private var showsModelDialog: Bool { cloudDialog != nil || showsLocalCatalog }
 
     init(workspace: Workspace, updates: DesktopUpdates) {
         self.workspace = workspace
@@ -50,12 +54,13 @@ struct WorkspaceView: View {
         .overlay {
             if showsSettings {
                 SettingsOverlay(workspace: workspace, updates: updates, pane: $settingsPane,
-                                toolkitPane: $toolkitPane, cloudDialog: $cloudDialog) {
+                                toolkitPane: $toolkitPane, cloudDialog: $cloudDialog,
+                                showsLocalCatalog: $showsLocalCatalog, localModels: localModels) {
                     showsSettings = false
                 }
-                .disabled(cloudDialog != nil)
-                .allowsHitTesting(cloudDialog == nil)
-                .accessibilityHidden(cloudDialog != nil)
+                .disabled(showsModelDialog)
+                .allowsHitTesting(!showsModelDialog)
+                .accessibilityHidden(showsModelDialog)
                 .ignoresSafeArea(.container, edges: .top)
             }
         }
@@ -65,10 +70,19 @@ struct WorkspaceView: View {
                     self.cloudDialog = nil
                 }
                 .ignoresSafeArea(.container, edges: .top)
+            } else if showsLocalCatalog {
+                LocalModelCatalogModal(workspace: workspace, library: localModels) {
+                    showsLocalCatalog = false
+                }
+                .ignoresSafeArea(.container, edges: .top)
             }
         }
+        .onChange(of: workspace.workspaceResetRevision) {
+            showsLocalCatalog = false
+            localModels.reset()
+        }
         .alert("Aides", isPresented: Binding(
-            get: { cloudDialog == nil && workspace.error != nil },
+            get: { !showsModelDialog && workspace.error != nil },
             set: { if !$0 { workspace.error = nil } }
         )) {
             Button(L10n.text("OK")) { workspace.error = nil }

@@ -7,6 +7,8 @@ struct SettingsOverlay: View {
     @Binding var pane: SettingsPane
     @Binding var toolkitPane: ToolkitPane
     @Binding var cloudDialog: CloudProviderDialog?
+    @Binding var showsLocalCatalog: Bool
+    let localModels: LocalModelLibrary
     let onBack: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -87,7 +89,9 @@ struct SettingsOverlay: View {
     @ViewBuilder
     private var content: some View {
         switch pane {
-        case .models: ModelSettingsView(workspace: workspace, cloudDialog: $cloudDialog)
+        case .models:
+            ModelSettingsView(workspace: workspace, cloudDialog: $cloudDialog,
+                              showsLocalCatalog: $showsLocalCatalog, localModels: localModels)
         case .memory: MemorySettingsView(workspace: workspace)
         case .devices: ServerDeviceSettingsView(workspace: workspace)
         case .toolkit: ToolkitSettingsView(workspace: workspace, pane: $toolkitPane)
@@ -125,6 +129,8 @@ enum SettingsPane: String, CaseIterable {
 private struct ModelSettingsView: View {
     let workspace: Workspace
     @Binding var cloudDialog: CloudProviderDialog?
+    @Binding var showsLocalCatalog: Bool
+    let localModels: LocalModelLibrary
 
     @ViewState private var selection: UUID?
     @ViewState private var preference = ""
@@ -132,28 +138,23 @@ private struct ModelSettingsView: View {
     @ViewState private var loadedModelID: UUID?
     @ViewState private var reviewModelID: UUID?
     @ViewState private var loadedReviewModelID: UUID?
-    @ViewState private var showsModel = false
 
     var body: some View {
         Form {
             CloudProviderSettings(workspace: workspace, dialog: $cloudDialog)
-            Section(L10n.text("Local models")) {
-                ForEach(workspace.state.models.filter { $0.kind.isLocal }) { model in
-                    modelRow(model)
-                }
-                Button(L10n.text("Add local model…")) { showsModel = true }
-                    .disabled(workspace.isPreview)
-            }
+            LocalModelsSettings(workspace: workspace, library: localModels) { showsLocalCatalog = true }
             Section(L10n.text("Background settings")) {
                 Picker(L10n.text("Local automation model"), selection: $selection) {
                     if loadedModelID == nil { Text(L10n.text("Choose a local model")).tag(UUID?.none) }
-                    ForEach(workspace.state.models.filter { $0.kind.isLocal }) { model in
+                    unavailableModelOption(for: selection, among: runnableLocalModels)
+                    ForEach(runnableLocalModels) { model in
                         Text(model.name).tag(Optional(model.id))
                     }
                 }
                 Picker(L10n.text("Local review model"), selection: $reviewModelID) {
                     Text(L10n.text("None")).tag(UUID?.none)
-                    ForEach(workspace.state.models.filter { $0.kind == .ollama }) { model in
+                    unavailableModelOption(for: reviewModelID, among: reviewModels)
+                    ForEach(reviewModels) { model in
                         Text(model.name).tag(Optional(model.id))
                     }
                 }
@@ -189,82 +190,25 @@ private struct ModelSettingsView: View {
             if reviewModelID == loadedReviewModelID { reviewModelID = value }
             loadedReviewModelID = value
         }
-        .sheet(isPresented: $showsModel) {
-            AddModelSheet(workspace: workspace)
-        }
     }
 
-    private func modelRow(_ model: ModelProfile) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(model.name).desktopUIFont(.body, weight: .medium)
-            Text("\(model.kindLabel) · \(model.model)")
-                .desktopUIFont(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.vertical, 3)
-    }
-}
-
-private struct AddModelSheet: View {
-    let workspace: Workspace
-    @Environment(\.dismiss) private var dismiss
-
-    @ViewState private var name = ""
-    @ViewState private var kind = ProviderKind.ollama
-    @ViewState private var endpoint = ProviderKind.ollama.suggestedEndpoint
-    @ViewState private var model = ""
-
-    private var providers: [ProviderKind] {
-        [.ollama, .mock]
+    private var runnableLocalModels: [ModelProfile] {
+        workspace.state.models.filter { $0.kind == .mlx && $0.canRun }
     }
 
-    var body: some View {
-        SettingsFormSheet(title: L10n.text("Add local model")) {
-            SettingsField(L10n.text("Display name")) {
-                TextField("", text: $name)
-            }
-            SettingsField(L10n.text("Provider")) {
-                Picker("", selection: $kind) {
-                    ForEach(providers, id: \.self) { provider in Text(provider.label).tag(provider) }
-                }
-                .labelsHidden()
-            }
-            if kind != .mock {
-                SettingsField(L10n.text("Model identifier")) {
-                    TextField("", text: $model)
-                }
-                SettingsField(L10n.text("Endpoint")) {
-                    TextField("", text: $endpoint)
-                }
-            }
-        } actions: {
-            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-            Button(L10n.text("Save model")) {
-                Task {
-                    let identifier = model.trimmed
-                    let saved = await workspace.addModel(ModelRequest(
-                        name: name.trimmed, kind: kind.rawValue, endpoint: endpoint.trimmed,
-                        model: kind == .mock ? "mock" : identifier,
-                        apiKey: nil
-                    ))
-                    if saved {
-                        dismiss()
-                    }
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
-            .disabled(workspace.isWorking || name.trimmed.isEmpty || !providerIsConfigured)
-        }
-        .onChange(of: kind) { _, value in
-            endpoint = value.suggestedEndpoint
-            model = ""
-        }
+    private var reviewModels: [ModelProfile] {
+        runnableLocalModels.filter(\.supportsLocalReview)
     }
 
-    private var providerIsConfigured: Bool {
-        kind == .mock || (!endpoint.trimmed.isEmpty && !model.trimmed.isEmpty)
+    @ViewBuilder
+    private func unavailableModelOption(for id: UUID?, among options: [ModelProfile]) -> some View {
+        if let id, !options.contains(where: { $0.id == id }) {
+            if let model = workspace.state.models.first(where: { $0.id == id }) {
+                Text(L10n.text("\(model.name) · Needs an MLX model")).tag(Optional(id))
+            } else {
+                Text(L10n.text("Needs an MLX model")).tag(Optional(id))
+            }
+        }
     }
 }
 

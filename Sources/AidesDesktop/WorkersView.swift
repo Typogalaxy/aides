@@ -142,10 +142,14 @@ struct WorkersView: View {
                     }
                 } actions: {
                     if schedule.paused || schedule.nextRun != nil {
-                        Button(schedule.paused ? L10n.text("Resume") : L10n.text("Pause")) {
-                            Task { await workspace.setSchedulePaused(schedule.id, paused: !schedule.paused) }
+                        if workspace.state.models.contains(where: { $0.id == schedule.modelID && $0.needsMLXReplacement }) {
+                            MLXReplacementMenu(workspace: workspace, section: "schedules", id: schedule.id)
+                        } else {
+                            Button(schedule.paused ? L10n.text("Resume") : L10n.text("Pause")) {
+                                Task { await workspace.setSchedulePaused(schedule.id, paused: !schedule.paused) }
+                            }
+                            .disabled(workspace.isWorking)
                         }
-                        .disabled(workspace.isWorking)
                     }
                 }
                 .padding(.vertical, 5)
@@ -277,8 +281,12 @@ struct WorkerInspector: View {
                         .id(task.id)
                     }
                     if task.status == .waiting && task.kind != .review && task.kind != .retiredMail {
-                        Button(L10n.text("Resume run")) { Task { await workspace.resume(task.id) } }
-                            .disabled(workspace.isWorking)
+                        if workspace.state.models.contains(where: { $0.id == task.modelID && $0.needsMLXReplacement }) {
+                            MLXReplacementMenu(workspace: workspace, section: "tasks", id: task.id)
+                        } else {
+                            Button(L10n.text("Resume run")) { Task { await workspace.resume(task.id) } }
+                                .disabled(workspace.isWorking)
+                        }
                     }
                     if !task.isFinished {
                         Button(L10n.text("Cancel run"), role: .destructive) { Task { await workspace.cancel(task.id) } }
@@ -290,6 +298,25 @@ struct WorkerInspector: View {
             }
         }
         .background(DesktopSurface.content(in: colorScheme))
+    }
+}
+
+struct MLXReplacementMenu: View {
+    let workspace: Workspace
+    let section: String
+    let id: UUID
+
+    var body: some View {
+        let models = workspace.state.models.filter(\.supportsLocalFiles)
+        Menu(L10n.text("Choose MLX model")) {
+            if models.isEmpty { Text(L10n.text("Download a local model in Settings first.")) }
+            ForEach(models) { model in
+                Button(model.name) {
+                    Task { await workspace.rebindLegacyModel(section: section, id: id, modelID: model.id) }
+                }
+            }
+        }
+        .disabled(workspace.isWorking)
     }
 }
 

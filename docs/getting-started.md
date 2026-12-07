@@ -3,7 +3,7 @@
 Aides targets macOS 15 and later. Install Aides from a DMG, then open the app.
 The workspace opens immediately while the bundled App Server starts and pairs
 with the app. For a local development DMG, run this from the repository root
-with a Swift 6 toolchain:
+with Xcode, Swift 6.2 or later, and the Xcode Metal Toolchain:
 
 ```sh
 scripts/macos/package.sh
@@ -25,14 +25,23 @@ external action, check its recorded outcome before retrying.
 
 ## Local and cloud execution
 
-Add each local Ollama model in **Settings → Models → Local models**. In a
-conversation, choose a model next to Send before sending the first message.
-Aides remembers the selection for that conversation. A Worker assigned from
-the conversation inherits that model unless you explicitly choose another.
-Aides contacts only its loopback inference endpoint and requests Ollama's
-explicit local model route. The mock profile can exercise the application
-without a model download or an API account. An additional Ollama profile can
-review sensitive operations.
+Open **Settings → Models → Local Models → Add Models**, search for a model,
+and choose its quantization. Downloads run on the Mac hosting the App Server.
+The same settings show download progress from a paired client, and the host can
+use verified downloads offline. Apple silicon and a Metal-capable GPU are
+required for local inference. The DMG includes the MLX runtime and Metal
+resources.
+
+In a conversation, choose a downloaded model next to Send. Aides remembers
+the selection and Workers inherit it unless you explicitly choose another.
+Choose a model with image input for window attachments. Set a local review
+model to check sensitive operations. A model can be kept loaded from its
+settings; other loaded models are evicted when idle or under memory pressure.
+Model files are cached on the host outside the workspace.
+
+An upgrade retains older local model records for history. Download an MLX
+model and reselect it wherever the app asks for a replacement. Rebinding a
+waiting task saves the new model without starting the task.
 
 On the Mac running the server, open **Settings → Models → Cloud providers**
 and select **Continue with ChatGPT**. Authorize plan usage in the OpenAI sign-in
