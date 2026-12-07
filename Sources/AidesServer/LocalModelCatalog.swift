@@ -68,27 +68,6 @@ enum LocalModelCatalog {
                 ]
             ),
         ]),
-        .init(id: "smolvlm-256m-instruct", name: "SmolVLM-256M-Instruct", artifacts: [
-            .init(
-                id: "smolvlm-256m-instruct-4bit", modelName: "SmolVLM-256M-Instruct", repository: "mlx-community/SmolVLM-256M-Instruct-4bit",
-                revision: "69cb5195f414ceb6398c5581254673d2c6c8d0d8", architecture: "idefics3", quantizationBits: 4,
-                acceptsImages: true, contextLength: 8192, memoryBytes: 1250000000,
-                files: [
-                    .init("added_tokens.json", 4739, "71dc811700b6aa9274d3697ee7d4fb2d5375e766"),
-                    .init("chat_template.json", 430, "1d342e4f070c962a14ba4ece4e06212bc70d8e36"),
-                    .init("config.json", 10243, "7a9ca57d1f13db9eaf948cc3aa7237797ba253d0"),
-                    .init("merges.txt", 466391, "69503b13f727ba3812b6803e97442a6de05ef5eb"),
-                    .init("model.safetensors", 145470213, "a283e0ef139e8a31fe5dc25bcdb0f3ee4ecf28aa6820840e49eb3519cdbec3e6"),
-                    .init("model.safetensors.index.json", 83919, "9369c709027fa66152a0029b60dc7fe2469eb885"),
-                    .init("preprocessor_config.json", 486, "893236748032d4bf033823d6a4a0d62b78b6bc0e"),
-                    .init("processor_config.json", 68, "b3b1deadd0e6e18c2070fdb0c29074892ea58ffe"),
-                    .init("special_tokens_map.json", 1069, "647565708c361dc42350b5c7b79c46a4ff153b18"),
-                    .init("tokenizer.json", 3548256, "a4005d1cf3170a31600a5c96f95768166cbc2b28"),
-                    .init("tokenizer_config.json", 28271, "1623b00714de875db34b711540773ac5d04405d4"),
-                    .init("vocab.json", 800662, "0ad5ecc2035b7031b88afb544ee95e2d49baa484"),
-                ]
-            ),
-        ]),
         .init(id: "qwen2.5-vl-3b-instruct", name: "Qwen2.5-VL-3B-Instruct", artifacts: [
             .init(
                 id: "qwen2.5-vl-3b-instruct-4bit", modelName: "Qwen2.5-VL-3B-Instruct", repository: "mlx-community/Qwen2.5-VL-3B-Instruct-4bit",

@@ -35,6 +35,7 @@ public enum MLXRuntimeError: LocalizedError, Sendable {
     case noMetalDevice
     case missingMetalLibrary
     case missingModel
+    case unsupportedModel
     case insufficientMemory
     case queueFull
     case modelInUse
@@ -45,6 +46,7 @@ public enum MLXRuntimeError: LocalizedError, Sendable {
         case .noMetalDevice: "This Mac does not expose a Metal GPU to App Server."
         case .missingMetalLibrary: "The MLX Metal library is missing or unreadable. Reinstall Aides."
         case .missingModel: "The verified MLX model could not be opened. Download it again."
+        case .unsupportedModel: "This MLX model’s architecture is unsupported by the bundled runtime."
         case .insufficientMemory: "The model and its context exceed the available MLX memory budget."
         case .queueFull: "The local inference queue is full. Try again later."
         case .modelInUse: "This MLX model is running or queued. Try again when it is idle."
@@ -317,9 +319,9 @@ public actor MLXRuntime {
         if let entry = loaded[location.modelID], entry.directory != location.directory {
             discard(location.modelID)
         }
+        let allowance = try ContextMemory.estimate(configuration, tokens: location.contextLength)
         let budget = try configureMemory()
         let weights = location.weightBytes
-        let allowance = try ContextMemory.estimate(configuration, tokens: location.contextLength)
         let scratch = max(location.supportsImages ? 2 * Self.gib : Self.gib, weights / 5)
         guard weights <= budget, allowance <= budget - weights, scratch <= budget - weights - allowance else {
             throw MLXRuntimeError.insufficientMemory
@@ -416,6 +418,9 @@ private enum ContextMemory {
         guard let config = try JSONSerialization.jsonObject(with: configuration) as? [String: Any] else {
             throw MLXRuntimeError.missingModel
         }
+        // This MLX Swift LM release's Idefics3 processor uses a fixed image and token layout
+        // that does not match SmolVLM checkpoints. An incompatible shape traps in MLX.
+        guard config["model_type"] as? String != "idefics3" else { throw MLXRuntimeError.unsupportedModel }
         let text = config["text_config"] as? [String: Any] ?? config
         let layers = text["num_hidden_layers"] as? Int ?? 64
         let heads = text["num_attention_heads"] as? Int ?? 32
