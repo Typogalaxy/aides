@@ -82,6 +82,11 @@ func configureRoutes(_ app: Application, service: AidesService) {
     }
     registerChatGPTRoutes(app, api: api, service: service)
     registerCloudConnectionRoutes(api, service: service)
+    registerLocalModelRoutes(api, service: service)
+    api.post("local-models", "profile") { request in
+        _ = try await service.authenticatedDevice(request)
+        return try await json(service.configureLocalModel(decode(LocalModelProfileChange.self, request)))
+    }
     api.get("memory") { request in
         _ = try await service.authenticatedDevice(request)
         return try await json(service.memories())
@@ -109,6 +114,16 @@ func configureRoutes(_ app: Application, service: AidesService) {
     api.post("tasks", ":id", "resume") { request in
         _ = try await service.authenticatedDevice(request)
         return try await json(service.resumeTask(id(request)))
+    }
+    api.post("tasks", ":id", "model") { request in
+        _ = try await service.authenticatedDevice(request)
+        let input = try decode(ConversationModelSelection.self, request)
+        return try await json(service.rebindTaskModel(id(request), to: input.modelID))
+    }
+    api.post("schedules", ":id", "model") { request in
+        _ = try await service.authenticatedDevice(request)
+        let input = try decode(ConversationModelSelection.self, request)
+        return try await json(service.rebindScheduleModel(id(request), to: input.modelID))
     }
     api.post("code-proposals") { request in
         _ = try await service.authenticatedDevice(request)

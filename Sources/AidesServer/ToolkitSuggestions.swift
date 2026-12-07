@@ -67,7 +67,8 @@ extension AidesService {
             let data = try AppJSON.encoder().encode(suggestion)
             do {
                 try await LocalReview.check(
-                    "Move a file within the selected Toolkit folder", data: String(decoding: data, as: UTF8.self), in: snapshot
+                    "Move a file within the selected Toolkit folder", data: String(decoding: data, as: UTF8.self),
+                    in: snapshot, library: localModels
                 )
             } catch is CancellationError {
                 throw CancellationError()

@@ -121,7 +121,7 @@ public struct WorkItem: Codable, Identifiable, Sendable {
     public let title: String
     public let threadID: UUID?
     public let projectID: UUID?
-    public let modelID: UUID?
+    public var modelID: UUID?
     public var cloudCredentialRevision: Int?
     public let kind: WorkKind
     public let parentID: UUID?
@@ -168,11 +168,11 @@ public struct WorkItem: Codable, Identifiable, Sendable {
 }
 
 public enum ProviderKind: String, Codable, Sendable {
-    case ollama, openAI, chatGPT, claude, codex, claudeCode, mock
+    case mlx, ollama, openAI, chatGPT, claude, codex, claudeCode, mock
     case xAI, gemini, deepSeek, qwen, miniMax
 
     public var isLocal: Bool {
-        self == .ollama || self == .mock
+        self == .mlx || self == .ollama || self == .mock
     }
 
     public var needsAPIKey: Bool {
@@ -182,7 +182,7 @@ public enum ProviderKind: String, Codable, Sendable {
     public var isLegacyCLI: Bool { self == .codex || self == .claudeCode }
 
     public var supportsConversation: Bool {
-        !isLegacyCLI
+        !isLegacyCLI && self != .ollama
     }
 }
 
@@ -194,10 +194,34 @@ public struct ModelProfile: Codable, Identifiable, Sendable {
     public let model: String
     public let connectionID: UUID?
     public var hasCredential: Bool
+    public var supportsVision: Bool?
+    public var downloadAvailable: Bool?
+    public var contextLength: Int?
+    public var keepLoaded: Bool?
+
+    public var needsMLXReplacement: Bool { kind == .ollama }
+    public var canRun: Bool {
+        switch kind {
+        case .mlx: downloadAvailable == true
+        case .ollama, .codex, .claudeCode: false
+        case .mock:
+            #if DEBUG
+            true
+            #else
+            false
+            #endif
+        default: true
+        }
+    }
+    public var supportsLocalReview: Bool { kind == .mlx && canRun }
+    public var supportsLocalFiles: Bool { kind == .mlx && canRun }
+    public var acceptsLocalImages: Bool { supportsLocalFiles && supportsVision == true }
 
     public init(
         id: UUID = UUID(), name: String, kind: ProviderKind, endpoint: String, model: String,
-        hasCredential: Bool = false, connectionID: UUID? = nil
+        hasCredential: Bool = false, connectionID: UUID? = nil,
+        supportsVision: Bool? = nil, downloadAvailable: Bool? = nil,
+        contextLength: Int? = nil, keepLoaded: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -206,6 +230,10 @@ public struct ModelProfile: Codable, Identifiable, Sendable {
         self.model = model
         self.connectionID = connectionID
         self.hasCredential = hasCredential
+        self.supportsVision = supportsVision
+        self.downloadAvailable = downloadAvailable
+        self.contextLength = contextLength
+        self.keepLoaded = keepLoaded
     }
 }
 

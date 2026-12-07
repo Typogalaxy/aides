@@ -52,13 +52,15 @@ struct ComputerReceipt: Decodable, Sendable {
 
 actor ComputerRuns {
     private let store: StateStore<ServerState>
+    private let localModels: LocalModelLibrary
     private var commands: [UUID: ComputerCommand] = [:]
     private var reviews: [UUID: ComputerReviewContext] = [:]
     private var recentWindows: [UUID: [ComputerObservation]] = [:]
     private var planning: [UUID: (receiptID: UUID, task: Task<Void, Never>)] = [:]
 
-    init(store: StateStore<ServerState>) {
+    init(store: StateStore<ServerState>, localModels: LocalModelLibrary) {
         self.store = store
+        self.localModels = localModels
     }
 
     func list(deviceID: UUID) async throws -> [ComputerRun] {
@@ -98,8 +100,10 @@ actor ComputerRuns {
                 throw Abort(.conflict, reason: "Finish or stop existing desktop tasks before adding more.")
             }
             guard let modelID = input.modelID ?? state.app.settings.defaultModelID,
-                  state.app.models.contains(where: { $0.id == modelID && $0.kind == .ollama }) else {
-                throw Abort(.badRequest, reason: "Select a configured local Ollama model for Computer Use.")
+                  state.app.models.contains(where: {
+                      $0.id == modelID && $0.supportsLocalReview && (!input.includeImages || $0.acceptsLocalImages)
+                  }) else {
+                throw Abort(.badRequest, reason: "Select a local model that supports the requested Computer Use input.")
             }
             if let threadID = input.threadID {
                 guard state.app.threads.contains(where: { $0.id == threadID && $0.archivedAt == nil }) else {
@@ -310,19 +314,26 @@ actor ComputerRuns {
             await pausePlanning(id, receiptID: receiptID, message: "The Computer Use step budget was reached.")
             return
         }
-        guard let model = snapshot.app.models.first(where: { $0.id == entry.run.modelID && $0.kind == .ollama }),
-              let endpoint = URL(string: model.endpoint) else {
-            await pausePlanning(id, receiptID: receiptID, message: "The pinned local model is unavailable.")
+        guard let model = snapshot.app.models.first(where: { $0.id == entry.run.modelID }),
+              model.supportsLocalReview, observation.screenshot == nil || model.acceptsLocalImages else {
+            let legacy = snapshot.app.models.contains { $0.id == entry.run.modelID && $0.needsMLXReplacement }
+            await pausePlanning(id, receiptID: receiptID,
+                                message: legacy ? LocalModelMigration.required : "The pinned local model is unavailable.")
             return
         }
         do {
-            let action = try await ComputerUseModel().decide(
-                endpoint: endpoint, model: model.model, instruction: entry.run.instruction,
-                apps: entry.run.appIDs.map { ComputerApp(id: $0, name: $0) },
-                observation: observation,
-                recent: entry.run.steps.suffix(8).map { "Step \($0.number) completed: \($0.kind.rawValue) in \($0.appID ?? "unknown app")." },
-                allowBackground: entry.run.allowBackground == true, priorWindows: recentWindows[id] ?? []
-            )
+            let priorWindows = recentWindows[id] ?? []
+            let action = try await localModels.withModel(model) { location in
+                try await ComputerUseModel().decide(
+                    local: location, instruction: entry.run.instruction,
+                    apps: entry.run.appIDs.map { ComputerApp(id: $0, name: $0) },
+                    observation: observation,
+                    recent: entry.run.steps.suffix(8).map {
+                        "Step \($0.number) completed: \($0.kind.rawValue) in \($0.appID ?? "unknown app")."
+                    },
+                    allowBackground: entry.run.allowBackground == true, priorWindows: priorWindows
+                )
+            }
             try Task.checkCancellation()
             guard action.isValid(allowedAppIDs: entry.run.appIDs, observation: observation),
                   entry.run.allowBackground != true || action.supportsBackground,

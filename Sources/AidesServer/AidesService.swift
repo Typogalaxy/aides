@@ -12,6 +12,7 @@ struct AidesService: Sendable {
     let computer: ComputerRuns
     let commands: ToolkitCommandJobs
     let feeds: ToolkitFeedMonitor
+    let localModels: LocalModelLibrary
     let cloudCatalog: @Sendable (CloudConnectionMethod, String) async throws -> [CloudModel]
 
     init(
@@ -25,10 +26,12 @@ struct AidesService: Sendable {
         self.cloudCatalog = cloudCatalog
         let store = try StateStore(directory: host.directory, defaultState: ServerState())
         self.store = store
+        let localModels = LocalModelLibrary(directory: host.modelCacheDirectory, store: store)
+        self.localModels = localModels
         let chatGPT = ChatGPTConnection(host: host, store: store, provider: chatGPTProvider)
         self.chatGPT = chatGPT
-        jobs = JobRunner(host: host, store: store, chatGPT: chatGPT)
-        computer = ComputerRuns(store: store)
+        jobs = JobRunner(host: host, store: store, chatGPT: chatGPT, localModels: localModels)
+        computer = ComputerRuns(store: store, localModels: localModels)
         commands = ToolkitCommandJobs(store: store)
         feeds = ToolkitFeedMonitor(store: store)
         if await store.snapshot().app.cloudConnections == nil {
@@ -38,6 +41,13 @@ struct AidesService: Sendable {
                 state.revise()
             }
         }
+        if LocalModelMigration.needsMigration(await store.snapshot()) {
+            try await store.update { state in
+                LocalModelMigration.apply(to: &state)
+                state.revise()
+            }
+        }
+        try await localModels.restoreProfiles()
         let snapshot = await store.snapshot()
         let recoveringTasks = snapshot.app.tasks.contains { work in
             work.status == .running || (work.kind == .retiredMail && !work.status.isTerminal)
@@ -80,6 +90,7 @@ struct AidesService: Sendable {
     }
 
     func start() async {
+        await updateResidentModel(await store.snapshot().app)
         async let polling: Void = feeds.start()
         async let computerPolling: Void = computer.start()
         async let mailPolling: Void = runToolkitMailWatches()
@@ -221,7 +232,10 @@ struct AidesService: Sendable {
                 }
                 guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
                 // Older desktop clients send no model ID. Their requests may only use the local automation model.
-                let selectedID = input.modelID ?? state.app.settings.defaultModelID
+                let selectedID = input.modelID ?? state.app.threads[index].modelID ?? state.app.settings.defaultModelID
+                if state.app.models.contains(where: { $0.id == selectedID && $0.needsMLXReplacement }) {
+                    throw Abort(.conflict, reason: LocalModelMigration.required)
+                }
                 guard let model = state.app.models.first(where: { $0.id == selectedID && state.app.canUse($0, interactively: true) }),
                       input.modelID != nil || model.kind.isLocal else {
                     throw Abort(.badRequest, reason: "Choose a conversation model before sending.")
@@ -239,8 +253,8 @@ struct AidesService: Sendable {
                 }
                 let toolkitGrant = try Self.makeToolkitGrant(input.toolkitResourceID, deviceID: deviceID, in: state)
                 if input.computerObservation != nil {
-                    guard model.kind == .ollama else {
-                        throw Abort(.badRequest, reason: "Select a local Ollama model before attaching a window.")
+                    guard model.acceptsLocalImages else {
+                        throw Abort(.badRequest, reason: "Select a local model with image input before attaching a window.")
                     }
                 }
                 if !attachments.isEmpty {
@@ -253,8 +267,8 @@ struct AidesService: Sendable {
                         }
                         return
                     }
-                    guard model.kind == .ollama else {
-                        throw Abort(.badRequest, reason: "Select a local Ollama model before attaching files or folders.")
+                    guard model.supportsLocalFiles else {
+                        throw Abort(.badRequest, reason: "Select an available local model before attaching files or folders.")
                     }
                     guard (state.pendingChatAttachments?.count ?? 0) < PendingChatAttachments.maximumPendingMessages else {
                         throw Abort(.conflict, reason: "Finish or cancel some existing messages with attachments and try again.")
@@ -330,41 +344,55 @@ struct AidesService: Sendable {
     }
 
     func addModel(_ input: NewModel) async throws -> AppState {
+        #if DEBUG
+        guard input.kind == .mock else {
+            throw Abort(.badRequest, reason: "Add or download models in Settings → Models.")
+        }
         let name = try Self.required(input.name, max: 80)
         let model = try Self.required(input.model, max: 200)
-        guard input.kind.isLocal else {
-            throw Abort(.badRequest, reason: "Add cloud connections in Cloud Providers.")
-        }
-        let endpoint = input.kind == .ollama && input.endpoint.isEmpty ? "http://127.0.0.1:11434" : input.endpoint
-        if input.kind == .ollama {
-            guard let address = URL(string: endpoint), address.user == nil, address.password == nil,
-                  address.query == nil, address.fragment == nil, let domain = address.host?.lowercased(),
-                  ["http", "https"].contains(address.scheme ?? ""),
-                  ["127.0.0.1", "::1", "[::1]", "localhost"].contains(domain) else {
-                throw Abort(.badRequest, reason: "The endpoint is outside this provider’s allowed addresses.")
-            }
-        }
-        let profile = ModelProfile(name: name, kind: input.kind, endpoint: endpoint, model: model)
+        let profile = ModelProfile(name: name, kind: .mock, endpoint: "", model: model)
         return try await change { state in
             state.app.models.append(profile)
             if input.kind.isLocal && state.app.settings.defaultModelID == nil {
                 state.app.settings.defaultModelID = profile.id
             }
         }
+        #else
+        throw Abort(.badRequest, reason: "Add or download models in Settings → Models.")
+        #endif
     }
 
     func updateSettings(_ input: SettingsChange) async throws -> AppState {
         let preference = try input.preference.map { try Self.optional($0, max: 2_000) }
-        return try await change { state in
-            if let id = input.defaultModelID {
-                guard state.app.models.contains(where: { $0.id == id && $0.kind.isLocal }) else {
+        let current = await store.snapshot()
+        let newDefault = current.app.models.first { $0.id == input.defaultModelID }
+        let contextMaximum = if let newDefault, newDefault.kind == .mlx {
+            await localModels.variant(for: newDefault.model)?.contextLength
+        } else {
+            nil as Int?
+        }
+        let result = try await change { state in
+            if let id = input.defaultModelID, id != state.app.settings.defaultModelID {
+                guard let index = state.app.models.firstIndex(where: { $0.id == id && $0.kind.isLocal && $0.canRun }) else {
                     throw Abort(.badRequest, reason: "The secretary’s default model must be local.")
+                }
+                if let previous = state.app.models.first(where: {
+                    $0.id == state.app.settings.defaultModelID && $0.needsMLXReplacement
+                }), let contextMaximum, state.app.models[index].kind == .mlx {
+                    if let context = previous.contextLength, context <= contextMaximum, state.app.models[index].contextLength == nil {
+                        state.app.models[index].contextLength = context
+                    }
+                    if state.app.models[index].keepLoaded == nil,
+                       !state.app.models.contains(where: { $0.supportsLocalFiles && $0.keepLoaded == true }) {
+                        state.app.models[index].keepLoaded = previous.keepLoaded
+                    }
                 }
                 state.app.settings.defaultModelID = id
             }
             if let review = input.reviewModelID {
-                guard state.app.models.contains(where: { $0.id == review && $0.kind == .ollama }) else {
-                    throw Abort(.badRequest, reason: "The review model must use local Ollama inference.")
+                guard review == state.app.settings.reviewModelID ||
+                      state.app.models.contains(where: { $0.id == review && $0.supportsLocalReview }) else {
+                    throw Abort(.badRequest, reason: "Select an available local review model.")
                 }
                 state.app.settings.reviewModelID = review
             } else if input.clearReviewModel == true {
@@ -375,6 +403,8 @@ struct AidesService: Sendable {
                 state.app.settings.preferenceRevision += 1
             }
         }
+        if input.defaultModelID != nil { await updateResidentModel(result) }
+        return result
     }
 
     func memories() async -> [MemoryRecord] { await store.snapshot().memory }

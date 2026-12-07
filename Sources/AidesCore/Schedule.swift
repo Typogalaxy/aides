@@ -9,7 +9,7 @@ public struct WorkSchedule: Codable, Identifiable, Sendable {
     public let title: String
     public let threadID: UUID?
     public let projectID: UUID?
-    public let modelID: UUID?
+    public var modelID: UUID?
     public let kind: WorkKind
     public let repeatRule: RepeatRule
     public let timeZone: String

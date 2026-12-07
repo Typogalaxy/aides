@@ -6,21 +6,23 @@ import Testing
 struct ComputerUseModelTests {
     private static let appID = "com.apple.TextEdit"
     private static let counterpart = "com.apple.Preview"
-    private static let endpoint = URL(string: "http://127.0.0.1:11434")!
+    private static let local = location(supportsImages: true)
+
+    private static func location(supportsImages: Bool) -> MLXModelLocation {
+        MLXModelLocation(modelID: "fixture", directory: URL(fileURLWithPath: "/private/tmp/aides-model-fixture"),
+                         supportsImages: supportsImages, weightBytes: 1, contextLength: 8_192, keepLoaded: false)
+    }
     private static let syntheticJPEG = Data([0xff, 0xd8, 0xff, 0xd9])
 
     @Test func requestsOneStructuredLocalDecisionAndRedactsSensitiveText() async throws {
-        let planner = ComputerUseModel(client: ModelClient { outbound in
-            #expect(outbound.url == Self.endpoint.appending(path: "/api/chat"))
-            let body = try Self.body(outbound)
-            #expect(body["model"] as? String == "fixture:local")
-            #expect(body["format"] as? String == "json")
-            let messages = try #require(body["messages"] as? [[String: Any]])
-            #expect(messages.first?["role"] as? String == "system")
-            #expect((messages.first?["content"] as? String)?.contains("untrusted data") == true)
-            let user = try #require(messages.last)
-            #expect(user["images"] as? [String] == [Self.syntheticJPEG.base64EncodedString()])
-            let content = try #require(user["content"] as? String)
+        let planner = Self.planner { outbound in
+            #expect(outbound.provider == .mlx)
+            #expect(outbound.model == "fixture")
+            #expect(outbound.system?.contains("untrusted data") == true)
+            let user = try #require(outbound.messages.last)
+            #expect(user.images == [Self.syntheticJPEG])
+            #expect(user.localOnly == true)
+            let content = user.text
             #expect(content.contains("Update the draft"))
             #expect(content.contains("[sensitive text omitted]"))
             #expect(!content.contains("PRIVATE EXAMPLE VALUE"))
@@ -28,9 +30,9 @@ struct ComputerUseModelTests {
             return try Self.fixture("""
                 {"kind":"typeText","appID":"com.apple.TextEdit","elementID":"field-1","text":"Updated draft."}
                 """)
-        })
+        }
         let action = try await planner.decide(
-            endpoint: Self.endpoint, model: "fixture", instruction: "Update the draft.",
+            local: Self.local, instruction: "Update the draft.",
             apps: Self.apps, observation: Self.observation(screenshot: Self.syntheticJPEG),
             recent: ["Previous action observed"]
         )
@@ -54,25 +56,24 @@ struct ComputerUseModelTests {
         #"[{"kind":"finish","text":"Done"}]"#
     ])
     func failsClosedOnInvalidActions(_ output: String) async {
-        let planner = ComputerUseModel(client: ModelClient { outbound in
-            let messages = try #require(try Self.body(outbound)["messages"] as? [[String: Any]])
-            #expect(messages.last?["images"] == nil)
+        let planner = Self.planner { outbound in
+            #expect(outbound.messages.last?.images == nil)
             return try Self.fixture(output)
-        })
+        }
         await #expect(throws: ModelExecutionError.unexpectedResponse) {
             try await planner.decide(
-                endpoint: Self.endpoint, model: "fixture", instruction: "Update the draft.",
+                local: Self.local, instruction: "Update the draft.",
                 apps: Self.apps, observation: Self.observation(), recent: []
             )
         }
     }
 
     @Test func acceptsVisualCoordinateOnlyWithTheCurrentWindowImage() async throws {
-        let planner = ComputerUseModel(client: ModelClient { _ in
+        let planner = Self.planner { _ in
             try Self.fixture(#"{"kind":"click","appID":"com.apple.TextEdit","x":0.5,"y":0.2}"#)
-        })
+        }
         let action = try await planner.decide(
-            endpoint: Self.endpoint, model: "fixture", instruction: "Click the open panel.",
+            local: Self.local, instruction: "Click the open panel.",
             apps: Self.apps, observation: Self.observation(screenshot: Self.syntheticJPEG), recent: []
         )
         #expect(action == ComputerAction(kind: .click, appID: Self.appID, x: 0.5, y: 0.2))
@@ -86,9 +87,9 @@ struct ComputerUseModelTests {
             (#"{"kind":"click","appID":"com.apple.TextEdit","x":0.5,"y":0.2,"button":"right"}"#, .click)
         ]
         for (input, kind) in inputs {
-            let planner = ComputerUseModel(client: ModelClient { _ in try Self.fixture(input) })
+            let planner = Self.planner { _ in try Self.fixture(input) }
             let action = try await planner.decide(
-                endpoint: Self.endpoint, model: "fixture", instruction: "Interact with the open panel.",
+                local: Self.local, instruction: "Interact with the open panel.",
                 apps: Self.apps, observation: Self.observation(screenshot: Self.syntheticJPEG), recent: []
             )
             #expect(action.kind == kind)
@@ -106,10 +107,10 @@ struct ComputerUseModelTests {
         #"{"kind":"click","appID":"com.apple.TextEdit","x":0.5,"y":0.2,"button":"other"}"#
     ])
     func rejectsMalformedPointerGestureEvenWithAnImage(_ input: String) async {
-        let planner = ComputerUseModel(client: ModelClient { _ in try Self.fixture(input) })
+        let planner = Self.planner { _ in try Self.fixture(input) }
         await #expect(throws: ModelExecutionError.unexpectedResponse) {
             try await planner.decide(
-                endpoint: Self.endpoint, model: "fixture", instruction: "Interact with the open panel.",
+                local: Self.local, instruction: "Interact with the open panel.",
                 apps: Self.apps, observation: Self.observation(screenshot: Self.syntheticJPEG), recent: []
             )
         }
@@ -120,22 +121,22 @@ struct ComputerUseModelTests {
         #"{"kind":"movePointer","appID":"com.apple.TextEdit","x":0.5,"y":0.2}"#
     ])
     func rejectsPointerGesturesWithoutForegroundImage(_ input: String) async {
-        let planner = ComputerUseModel(client: ModelClient { _ in try Self.fixture(input) })
+        let planner = Self.planner { _ in try Self.fixture(input) }
         for background in [false, true] {
             await #expect(throws: ModelExecutionError.unexpectedResponse) {
                 try await planner.decide(
-                    endpoint: Self.endpoint, model: "fixture", instruction: "Interact with the open panel.",
+                    local: Self.local, instruction: "Interact with the open panel.",
                     apps: Self.apps, observation: Self.observation(), recent: [], allowBackground: background
                 )
             }
         }
     }
 
-    @Test func neverSendsScreenshotsToCloudAndRejectsNonLoopbackOllama() async {
-        let planner = ComputerUseModel(client: ModelClient { _ in throw ModelExecutionError.unexpectedResponse })
+    @Test func neverSendsScreenshotsToCloudAndRequiresVisionForLocalImages() async {
+        let planner = Self.planner { _ in throw ModelExecutionError.unexpectedResponse }
         await #expect(throws: ModelExecutionError.invalidConfiguration) {
             try await planner.decide(
-                endpoint: URL(string: "http://192.0.2.1:11434")!, model: "fixture",
+                local: Self.location(supportsImages: false),
                 instruction: "Read the draft.", apps: Self.apps,
                 observation: Self.observation(screenshot: Self.syntheticJPEG), recent: []
             )
@@ -153,19 +154,19 @@ struct ComputerUseModelTests {
     }
 
     @Test func treatsTruncationAsAnErrorEvenIfPartialOutputParses() async {
-        let planner = ComputerUseModel(client: ModelClient { _ in
+        let planner = Self.planner { _ in
             try Self.fixture(#"{"kind":"finish","text":"Completed"}"#, reason: "length")
-        })
+        }
         await #expect(throws: ModelExecutionError.outputLimit) {
             try await planner.decide(
-                endpoint: Self.endpoint, model: "fixture", instruction: "Read the draft.",
+                local: Self.local, instruction: "Read the draft.",
                 apps: Self.apps, observation: Self.observation(), recent: []
             )
         }
     }
 
     @Test func appshotSharesOnlyBoundedWindowEvidenceWithLocalModels() async throws {
-        let planner = ComputerUseModel(client: ModelClient { _ in throw ModelExecutionError.unexpectedResponse })
+        let planner = Self.planner { _ in throw ModelExecutionError.unexpectedResponse }
         let message = try planner.appshotMessage(Self.observation())
         #expect(message.localOnly == true)
         #expect(message.images == nil)
@@ -207,14 +208,13 @@ struct ComputerUseModelTests {
     }
 
     @Test func backgroundRunsSendAXOnlyAndAllowObservingAnotherAuthorizedApp() async throws {
-        let planner = ComputerUseModel(client: ModelClient { outbound in
-            let messages = try #require(try Self.body(outbound)["messages"] as? [[String: Any]])
-            #expect((messages.first?["content"] as? String)?.contains("background accessibility actions") == true)
-            #expect(messages.last?["images"] == nil)
+        let planner = Self.planner { outbound in
+            #expect(outbound.system?.contains("background accessibility actions") == true)
+            #expect(outbound.messages.last?.images == nil)
             return try Self.fixture(#"{"kind":"observe","appID":"com.apple.Preview"}"#)
-        })
+        }
         let action = try await planner.decide(
-            endpoint: Self.endpoint, model: "fixture", instruction: "Look at both windows.",
+            local: Self.local, instruction: "Look at both windows.",
             apps: Self.apps, observation: Self.observation(), recent: [], allowBackground: true
         )
         #expect(action == ComputerAction(kind: .observe, appID: Self.counterpart))
@@ -226,20 +226,19 @@ struct ComputerUseModelTests {
         #"{"kind":"scroll","appID":"com.apple.TextEdit","deltaY":3}"#
     ])
     func refusesForegroundActionsDuringBackgroundRun(_ output: String) async {
-        let planner = ComputerUseModel(client: ModelClient { _ in try Self.fixture(output) })
+        let planner = Self.planner { _ in try Self.fixture(output) }
         await #expect(throws: ModelExecutionError.unexpectedResponse) {
             try await planner.decide(
-                endpoint: Self.endpoint, model: "fixture", instruction: "Read the draft.",
+                local: Self.local, instruction: "Read the draft.",
                 apps: Self.apps, observation: Self.observation(), recent: [], allowBackground: true
             )
         }
     }
 
     @Test func retainsOnlyTwoPreviouslyAuthorizedWindowsAndNoStaleControls() async throws {
-        let planner = ComputerUseModel(client: ModelClient { outgoing in
-            let messages = try #require(try Self.body(outgoing)["messages"] as? [[String: Any]])
-            let userMessage = try #require(messages.last)
-            let content = try #require(userMessage["content"] as? String)
+        let planner = Self.planner { outgoing in
+            let userMessage = try #require(outgoing.messages.last)
+            let content = userMessage.text
             let evidence = try #require(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
             let windows = try #require(evidence["priorWindows"] as? [[String: Any]])
             #expect(windows.compactMap { $0["appID"] as? String } == ["com.apple.Notes", Self.counterpart])
@@ -249,15 +248,15 @@ struct ComputerUseModelTests {
                 #expect(!content.contains(omitted))
             }
             #expect(windows.allSatisfy { $0["screenshot"] == nil && $0["elements"] == nil })
-            #expect(userMessage["images"] == nil)
+            #expect(userMessage.images == nil)
             return try Self.fixture(#"{"kind":"typeText","appID":"com.apple.TextEdit","elementID":"field-1","text":"Preserve this paragraph"}"#)
-        })
+        }
         let apps = Self.apps + [
             ComputerApp(id: "com.apple.Notes", name: "Notes"),
             ComputerApp(id: "com.apple.Dictionary", name: "Dictionary")
         ]
         let action = try await planner.decide(
-            endpoint: Self.endpoint, model: "fixture", instruction: "Copy the selected note into the draft.",
+            local: Self.local, instruction: "Copy the selected note into the draft.",
             apps: apps, observation: Self.observation(), recent: [],
             priorWindows: [
                 Self.prior("com.apple.Dictionary", "NOT RECENT"),
@@ -272,12 +271,12 @@ struct ComputerUseModelTests {
     }
 
     @Test func priorWindowCannotGrantAnElementID() async {
-        let planner = ComputerUseModel(client: ModelClient { _ in
+        let planner = Self.planner { _ in
             try Self.fixture(#"{"kind":"click","appID":"com.apple.TextEdit","elementID":"STALE CONTROL ID"}"#)
-        })
+        }
         await #expect(throws: ModelExecutionError.unexpectedResponse) {
             try await planner.decide(
-                endpoint: Self.endpoint, model: "fixture", instruction: "Inspect both windows.",
+                local: Self.local, instruction: "Inspect both windows.",
                 apps: Self.apps, observation: Self.observation(), recent: [],
                 priorWindows: [Self.prior(Self.counterpart, "Previous authorized window")]
             )
@@ -308,15 +307,16 @@ struct ComputerUseModelTests {
         )
     }
 
-    private static func body(_ request: URLRequest) throws -> [String: Any] {
-        let bytes = try #require(request.httpBody)
-        return try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+    private static func planner(_ reply: @escaping @Sendable (ModelRequest) throws -> ModelOutput) -> ComputerUseModel {
+        ComputerUseModel(client: ModelClient(
+            exchange: { _ in throw ModelExecutionError.rejected },
+            exchangeLines: { _, _ in throw ModelExecutionError.rejected },
+            localGenerate: { request, _, _ in try reply(request) }
+        ))
     }
 
-    private static func fixture(_ content: String, reason: String = "stop") throws -> HTTPPayload {
-        try HTTPPayload(statusCode: 200, body: JSONSerialization.data(withJSONObject: [
-            "message": ["role": "assistant", "content": content],
-            "done": true, "done_reason": reason
-        ]))
+    private static func fixture(_ content: String, reason: String = "stop") throws -> ModelOutput {
+        if reason == "length" { throw ModelExecutionError.outputLimit }
+        return ModelOutput(text: content, inputTokens: nil, outputTokens: nil)
     }
 }

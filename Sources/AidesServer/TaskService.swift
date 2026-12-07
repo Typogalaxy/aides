@@ -149,6 +149,9 @@ extension AidesService {
                 nil as ModelProfile?
             }
             if task.kind != .reminder, profile == nil {
+                if state.app.models.contains(where: { $0.id == task.modelID && $0.needsMLXReplacement }) {
+                    throw Abort(.conflict, reason: LocalModelMigration.required)
+                }
                 throw Abort(.conflict, reason: "The original model is unavailable. Create a new task to select another model.")
             }
             let now = Date.now
@@ -161,6 +164,36 @@ extension AidesService {
             state.app.tasks[index].approvedCloud = keepsCloudApproval
             state.app.tasks[index].error = nil
             state.app.tasks[index].updatedAt = now
+        }
+    }
+
+    func rebindTaskModel(_ id: UUID, to modelID: UUID) async throws -> AppState {
+        try await change { state in
+            guard let index = state.app.tasks.firstIndex(where: { $0.id == id }) else { throw Abort(.notFound) }
+            let task = state.app.tasks[index]
+            guard task.status == .waiting, task.kind != .review, task.kind != .reminder, task.kind != .retiredMail,
+                  state.app.models.contains(where: { $0.id == task.modelID && $0.needsMLXReplacement }),
+                  state.app.models.contains(where: {
+                      $0.id == modelID && $0.supportsLocalFiles && (task.computerObservationID == nil || $0.acceptsLocalImages)
+                  }) else { throw Abort(.conflict, reason: "This task cannot be rebound to the selected MLX model.") }
+            state.app.tasks[index].modelID = modelID
+            state.app.tasks[index].approvedCloud = false
+            state.app.tasks[index].error = nil
+            state.app.tasks[index].updatedAt = .now
+        }
+    }
+
+    func rebindScheduleModel(_ id: UUID, to modelID: UUID) async throws -> AppState {
+        try await change { state in
+            guard let index = state.app.schedules.firstIndex(where: { $0.id == id }) else { throw Abort(.notFound) }
+            let schedule = state.app.schedules[index]
+            guard schedule.kind != .reminder, schedule.nextRun != nil,
+                  state.app.models.contains(where: { $0.id == schedule.modelID && $0.needsMLXReplacement }),
+                  state.app.models.contains(where: { $0.id == modelID && $0.supportsLocalFiles }) else {
+                throw Abort(.conflict, reason: "This schedule cannot be rebound to the selected MLX model.")
+            }
+            state.app.schedules[index].modelID = modelID
+            if let due = schedule.nextRun, due <= .now { state.app.schedules[index].paused = true }
         }
     }
 

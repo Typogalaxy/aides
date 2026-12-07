@@ -3,14 +3,14 @@ import Foundation
 
 public enum ModelProvider: String, Codable, Sendable {
     case stub
-    case ollama
+    case mlx
     case openAI
     case chatGPT
     case anthropic
     case xAI, gemini, deepSeek, qwen, miniMax
 
     public var isLocal: Bool {
-        self == .stub || self == .ollama
+        self == .stub || self == .mlx
     }
 }
 
@@ -44,6 +44,8 @@ public struct ModelRequest: Sendable {
     public let messages: [ModelMessage]
     public let maxOutputTokens: Int
     public let cloudMethod: CloudConnectionMethod?
+    public let localModel: MLXModelLocation?
+    public let requiresCompleteOutput: Bool
 
     public init(
         provider: ModelProvider,
@@ -53,7 +55,9 @@ public struct ModelRequest: Sendable {
         system: String? = nil,
         messages: [ModelMessage],
         maxOutputTokens: Int = 2_048,
-        cloudMethod: CloudConnectionMethod? = nil
+        cloudMethod: CloudConnectionMethod? = nil,
+        localModel: MLXModelLocation? = nil,
+        requiresCompleteOutput: Bool = false
     ) {
         self.provider = provider
         self.endpoint = endpoint
@@ -63,6 +67,8 @@ public struct ModelRequest: Sendable {
         self.messages = messages
         self.maxOutputTokens = maxOutputTokens
         self.cloudMethod = cloudMethod
+        self.localModel = localModel
+        self.requiresCompleteOutput = requiresCompleteOutput
     }
 
     func validate() throws {
@@ -73,6 +79,11 @@ public struct ModelRequest: Sendable {
             throw ModelExecutionError.invalidConfiguration
         }
         if let cloudMethod, cloudMethod.executionProvider != provider {
+            throw ModelExecutionError.invalidConfiguration
+        }
+        guard provider == .mlx
+            ? localModel?.modelID == model && localModel?.directory.isFileURL == true && endpoint.isFileURL && apiKey == nil
+            : localModel == nil else {
             throw ModelExecutionError.invalidConfiguration
         }
 
@@ -87,7 +98,7 @@ public struct ModelRequest: Sendable {
             }
             remaining -= message.text.utf8.count
             if let images = message.images, !images.isEmpty {
-                guard provider == .ollama, message.role == .user else {
+                guard provider == .mlx, localModel?.supportsImages == true, message.role == .user else {
                     throw ModelExecutionError.invalidConfiguration
                 }
                 guard images.count == 1, let image = images.first, !image.isEmpty,
@@ -104,6 +115,12 @@ public struct ModelRequest: Sendable {
     func checkedAPIKey() throws -> String {
         guard let apiKey else { throw ModelExecutionError.invalidConfiguration }
         return try CloudCredential.checked(apiKey, for: cloudMethod)
+    }
+
+    public func usingLocalModel(_ location: MLXModelLocation) -> Self {
+        Self(provider: provider, endpoint: endpoint, model: model, apiKey: apiKey, system: system,
+             messages: messages, maxOutputTokens: maxOutputTokens, cloudMethod: cloudMethod, localModel: location,
+             requiresCompleteOutput: requiresCompleteOutput)
     }
 }
 

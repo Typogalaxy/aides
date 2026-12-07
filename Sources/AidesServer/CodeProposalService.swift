@@ -85,7 +85,7 @@ extension AidesService {
         if !pending.appliedPaths.contains(path) {
             do {
                 try await LocalReview.check("Apply user-approved file replacement to \(path)",
-                                            data: edit.proposedContents, in: snapshot)
+                                            data: edit.proposedContents, in: snapshot, library: localModels)
             } catch {
                 throw Abort(.forbidden, reason: error.localizedDescription)
             }

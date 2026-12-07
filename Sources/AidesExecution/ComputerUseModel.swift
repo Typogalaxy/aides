@@ -13,7 +13,7 @@ public struct ComputerUseModel: Sendable {
     }
 
     public func decide(
-        endpoint: URL, model: String, instruction: String, apps: [ComputerApp],
+        local: MLXModelLocation, instruction: String, apps: [ComputerApp],
         observation: ComputerObservation, recent: [String], allowBackground: Bool = false,
         priorWindows: [ComputerObservation] = []
     ) async throws -> ComputerAction {
@@ -37,14 +37,13 @@ public struct ComputerUseModel: Sendable {
         )
         let encoded = try JSONEncoder().encode(evidence)
         let request = ModelRequest(
-            provider: .ollama, endpoint: endpoint, model: model,
+            provider: .mlx, endpoint: local.directory, model: local.modelID,
             system: allowBackground ? Self.instructions + "\n\n" + Self.backgroundInstructions : Self.instructions,
             messages: [ModelMessage(role: .user, text: String(decoding: encoded, as: UTF8.self),
                                     images: observation.screenshot.map { [$0] }, localOnly: true)],
-            maxOutputTokens: 1_536
+            maxOutputTokens: 1_536, localModel: local, requiresCompleteOutput: true
         )
-        try request.validate()
-        let output = try await client.generateOllama(request, requiresJSONObject: true)
+        let output = try await client.generate(request)
         let presented = ComputerObservation(
             appID: evidence.appID, windowTitle: evidence.title, elements: evidence.elements,
             screenshot: observation.screenshot, notice: evidence.notice

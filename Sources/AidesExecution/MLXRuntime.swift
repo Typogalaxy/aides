@@ -166,7 +166,11 @@ public actor MLXRuntime {
                     ? .user(message.text, images: images)
                     : .assistant(message.text))
             }
-            let input = try await context.processor.prepare(input: UserInput(chat: messages))
+            let templateOptions: [String: any Sendable]? = request.requiresCompleteOutput
+                ? ["enable_thinking": false] : nil
+            let input = try await context.processor.prepare(
+                input: UserInput(chat: messages, additionalContext: templateOptions)
+            )
             try Task.checkCancellation()
             let promptTokens = input.text.tokens.size
             let remaining = local.contextLength - promptTokens
@@ -208,6 +212,9 @@ public actor MLXRuntime {
                     throw ModelExecutionError.unexpectedResponse
                 }
                 if case .cancelled = completion.stopReason { throw ModelExecutionError.unexpectedResponse }
+                if case .length = completion.stopReason, request.requiresCompleteOutput {
+                    throw ModelExecutionError.outputLimit
+                }
                 return ModelOutput(text: text, inputTokens: promptTokens, outputTokens: completion.generationTokenCount)
             } onCancel: {
                 worker.cancel()

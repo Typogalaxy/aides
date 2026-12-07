@@ -133,6 +133,7 @@ extension AppState {
     }
 
     public func canUse(_ model: ModelProfile, interactively: Bool) -> Bool {
+        guard model.canRun else { return false }
         if model.kind.isLocal { return true }
         guard model.hasCredential, let connection = cloudConnection(for: model), connection.isEnabled else { return false }
         return interactively || !connection.method.isInteractiveOnly

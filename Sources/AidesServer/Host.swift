@@ -5,6 +5,7 @@ import Foundation
 
 struct Host: Sendable {
     let directory: URL
+    let modelCacheDirectory: URL
     let bind: String
     let port: Int
 
@@ -20,6 +21,25 @@ struct Host: Sendable {
             at: configuredDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
         directory = configuredDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let support = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Library/Application Support", directoryHint: .isDirectory)
+            .resolvingSymlinksInPath().standardizedFileURL
+        let freshRoot = support.appending(path: "Aides Local Workspaces", directoryHint: .isDirectory)
+        if let override = environment["AIDES_MODEL_CACHE_DIR"] {
+            modelCacheDirectory = URL(fileURLWithPath: override, isDirectory: true)
+                .resolvingSymlinksInPath().standardizedFileURL
+        } else if directory.path == support.appending(path: "Aides", directoryHint: .isDirectory).path ||
+                    directory.deletingLastPathComponent().path == freshRoot.path {
+            modelCacheDirectory = support.appending(path: "Aides Model Cache", directoryHint: .isDirectory)
+        } else {
+            modelCacheDirectory = directory.deletingLastPathComponent()
+                .appending(path: directory.lastPathComponent + ".model-cache", directoryHint: .isDirectory)
+        }
+        guard modelCacheDirectory.path != directory.path,
+              !modelCacheDirectory.path.hasPrefix(directory.path + "/"),
+              !directory.path.hasPrefix(modelCacheDirectory.path + "/") else {
+            throw StorageError("The model cache must be separate from the workspace.")
+        }
         bind = environment["AIDES_HOST"] ?? "127.0.0.1"
         guard ["127.0.0.1", "::1"].contains(bind) else {
             throw StorageError("Aides binds to loopback. Use a private authenticated HTTPS proxy for another Mac.")

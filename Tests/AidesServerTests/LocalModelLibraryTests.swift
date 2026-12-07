@@ -1,0 +1,154 @@
+import AidesCore
+import CryptoKit
+import Foundation
+import Testing
+import Vapor
+@testable import AidesServer
+
+struct LocalModelLibraryTests {
+    @Test func curatedSearchIsPaginatedAndGroupsQuantizations() {
+        let first = LocalModelCatalog.page(query: "", page: 1)
+        #expect(first.models.count == 2)
+        #expect(first.nextPage == 2)
+        #expect(first.models.first?.variants.count == 2)
+        let second = LocalModelCatalog.page(query: "", page: 2)
+        #expect(second.models.count == 2)
+        #expect(second.nextPage == nil)
+        #expect(LocalModelCatalog.page(query: "qwen3.8 27b", page: 1).models.first?.id == "qwen3.8-27b")
+        #expect(LocalModelCatalog.page(query: "", page: Int.max).models.isEmpty)
+    }
+
+    @Test func failedAndCancelledFilesNeverBecomeSelectable() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let failed = fixture.library { _, _, destination, _ in try Data("wrong file".utf8).write(to: destination) }
+        try await failed.startDownload(fixture.variant)
+        try await waitFor(.failed, in: failed)
+        #expect(await fixture.store.snapshot().app.models.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: fixture.weights.path))
+
+        let retry = fixture.library { _, _, _, _ in try await Task.sleep(for: .seconds(60)) }
+        try await retry.restoreProfiles()
+        #expect(await retry.inventory().first?.status == .failed)
+        try await retry.startDownload(fixture.variant)
+        try await retry.cancel(fixture.variant)
+        #expect(await retry.inventory().first?.status == .cancelled)
+        #expect(await fixture.store.snapshot().app.models.isEmpty)
+    }
+
+    @Test func verifiedWeightsSurviveWorkspaceReplacementAndOnlyActiveReferencesBlockDeletion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let library = fixture.library()
+        try await library.startDownload(fixture.variant)
+        try await waitFor(.downloaded, in: library)
+        let firstSnapshot = await fixture.store.snapshot()
+        let profile = try #require(firstSnapshot.app.models.first)
+        #expect(profile.canRun)
+        #expect(profile.contextLength == 8192)
+        try await fixture.store.update { state in
+            state.app.settings.defaultModelID = profile.id
+            var run = WorkItem(title: "Finished with the fixture", modelID: profile.id)
+            run.status = .completed
+            state.app.tasks.append(run)
+        }
+
+        let anotherStore = try StateStore(directory: fixture.root.appending(path: "other-workspace"), defaultState: ServerState())
+        let otherWorkspace = fixture.library(store: anotherStore)
+        try await otherWorkspace.restoreProfiles()
+        let otherSnapshot = await anotherStore.snapshot()
+        #expect(otherSnapshot.app.models.first?.canRun == true)
+        #expect(otherSnapshot.app.settings.defaultModelID == nil)
+        #expect(otherSnapshot.app.tasks.isEmpty)
+        #expect(await library.inventory().first?.references == [LocalModelReference(.secretary)])
+        do {
+            try await library.delete(fixture.variant) { _ in }
+            Issue.record("Deleting a model assigned to Secretary should fail.")
+        } catch let abort as Abort {
+            #expect(abort.status == .conflict)
+            #expect(abort.reason.contains("Secretary"))
+        }
+        #expect(FileManager.default.fileExists(atPath: fixture.weights.path))
+
+        try await fixture.store.update { $0.app.settings.defaultModelID = nil }
+        try await library.delete(fixture.variant) { _ in }
+        let history = await fixture.store.snapshot().app
+        #expect(history.tasks.first?.modelID == profile.id)
+        #expect(history.models.first?.id == profile.id)
+        #expect(history.models.first?.canRun == false)
+        #expect(!FileManager.default.fileExists(atPath: fixture.weights.path))
+    }
+
+    @Test func activeInferenceLeaseBlocksDeletion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let library = fixture.library()
+        try await library.startDownload(fixture.variant)
+        try await waitFor(.downloaded, in: library)
+        let ready = AsyncStream<Void>.makeStream()
+        let running = Task {
+            try await library.withInstalled(variantID: fixture.variant) { _, _ in
+                ready.continuation.yield()
+                try await Task.sleep(for: .seconds(60))
+            }
+        }
+        defer { running.cancel() }
+        var iterator = ready.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        do {
+            try await library.delete(fixture.variant) { _ in }
+            Issue.record("Deleting weights used by inference should fail.")
+        } catch let abort as Abort {
+            #expect(abort.status == .conflict)
+        }
+        running.cancel()
+        _ = await running.result
+        try await library.delete(fixture.variant) { _ in }
+        #expect(!FileManager.default.fileExists(atPath: fixture.weights.path))
+    }
+
+    private func waitFor(_ status: LocalModelInstallStatus, in library: LocalModelLibrary) async throws {
+        for _ in 0..<100 {
+            if await library.inventory().first?.status == status { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Issue.record("Model status did not reach \(status.rawValue).")
+    }
+
+    private struct Fixture: Sendable {
+        let root: URL
+        let store: StateStore<ServerState>
+        let variant = "fixture-4bit"
+        let config = Data(#"{"model_type":"qwen2","quantization":{"bits":4}}"#.utf8)
+        var cache: URL { root.appending(path: "model-cache") }
+        var weights: URL { cache.appending(path: variant) }
+
+        init() throws {
+            root = FileManager.default.temporaryDirectory.appending(path: "aides-local-model-tests-\(UUID())")
+            store = try StateStore(directory: root.appending(path: "workspace"), defaultState: ServerState())
+        }
+
+        func cleanup() { try? FileManager.default.removeItem(at: root) }
+
+        func library(store selectedStore: StateStore<ServerState>? = nil) -> LocalModelLibrary {
+            let config = self.config
+            return library(store: selectedStore) { _, _, destination, progress in
+                try config.write(to: destination)
+                progress(Int64(config.count))
+            }
+        }
+
+        func library(
+            store selectedStore: StateStore<ServerState>? = nil,
+            transfer: @escaping LocalModelDownload.Transfer
+        ) -> LocalModelLibrary {
+            let digest = SHA256.hash(data: config).map { String(format: "%02x", $0) }.joined()
+            let artifact = LocalModelArtifact(
+                id: variant, modelName: "Fixture", repository: "test/fixture-4bit", revision: "test",
+                architecture: "qwen2", quantizationBits: 4, acceptsImages: false, contextLength: 8192,
+                memoryBytes: nil, files: [.init("config.json", Int64(config.count), digest)]
+            )
+            return LocalModelLibrary(directory: cache, store: selectedStore ?? store, artifacts: [variant: artifact], transfer: transfer)
+        }
+    }
+}

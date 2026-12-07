@@ -11,91 +11,36 @@ struct ModelClientTests {
         #expect(output.inputTokens == nil)
     }
 
-    @Test func ollamaAlwaysRequestsLocalInference() async throws {
-        let client = ModelClient { outbound in
-            #expect(outbound.url?.absoluteString == "http://127.0.0.1:11434/api/chat")
-            #expect(outbound.value(forHTTPHeaderField: "Authorization") == nil)
-
-            let body = try Self.body(outbound)
-            #expect(body["model"] as? String == "example:8b:local")
-            #expect(body["stream"] as? Bool == false)
-            #expect((body["options"] as? [String: Int])?["num_predict"] == 40)
-            #expect((body["messages"] as? [[String: String]])?.first?["role"] == "system")
-            return fixture("""
-                {"message":{"role":"assistant","content":"Local answer","thinking":"hidden"},
-                 "done":true,"prompt_eval_count":11,"eval_count":6}
-                """)
-        }
-
-        let output = try await client.generate(request(
-            .ollama, "http://localhost:11434/api/", model: "example:8b", maxOutputTokens: 40
-        ))
-
-        #expect(output.text == "Local answer")
-        #expect(output.inputTokens == 11)
-        #expect(output.outputTokens == 6)
-    }
-
-    @Test func ollamaStreamsVisibleChunksBeforeCompletion() async throws {
+    @Test func mlxStreamsVisibleChunksWithoutHTTP() async throws {
         let chunks = RecordedChunks()
-        let client = ModelClient(exchange: { _ in throw TestError.unexpectedRequest }) { request, receive in
-            let body = try Self.body(request)
-            #expect(body["stream"] as? Bool == true)
-            #expect(body["model"] as? String == "example:8b:local")
-            try await receive(Data("""
-                {"message":{"role":"assistant","content":"","thinking":"hidden"},"done":false}
-                """.utf8))
-            try await receive(Data("""
-                {"message":{"role":"assistant","content":"你好"},"done":false}
-                """.utf8))
-            #expect(await chunks.values == ["你好"])
-            try await receive(Data("""
-                {"message":{"role":"assistant","content":"！"},"done":false}
-                """.utf8))
-            try await receive(Data("""
-                {"message":{"role":"assistant","content":""},"done":true,"prompt_eval_count":11,"eval_count":6}
-                """.utf8))
-            return 325
-        }
-        let output = try await client.generateStreaming(
-            request(.ollama, "http://127.0.0.1:11434", model: "example:8b")
-        ) { text in
-            await chunks.append(text)
-        }
-
+        let local = MLXModelLocation(
+            modelID: "fixture", directory: URL(fileURLWithPath: "/private/tmp/aides-model-fixture"),
+            supportsImages: false, weightBytes: 1, contextLength: 32_768, keepLoaded: true
+        )
+        let client = ModelClient(
+            exchange: { _ in throw TestError.unexpectedRequest },
+            exchangeLines: { _, _ in throw TestError.unexpectedRequest },
+            localGenerate: { request, location, receive in
+                #expect(request.provider == .mlx)
+                #expect(location.contextLength == 32_768)
+                #expect(location.keepLoaded)
+                #expect(request.apiKey == nil)
+                await receive("你好")
+                #expect(await chunks.values == ["你好"])
+                await receive("！")
+                return ModelOutput(text: "你好！", inputTokens: 11, outputTokens: 6)
+            }
+        )
+        let output = try await client.generateStreaming(ModelRequest(
+            provider: .mlx, endpoint: local.directory, model: local.modelID,
+            messages: [ModelMessage(role: .user, text: "Hello", localOnly: true)],
+            localModel: local
+        )) { await chunks.append($0) }
         #expect(await chunks.values == ["你好", "！"])
         #expect(output.text == "你好！")
         #expect(output.inputTokens == 11)
         #expect(output.outputTokens == 6)
-        #expect(output.networkBytes > 325)
-    }
-
-    @Test func ollamaRejectsUnfinishedAndRemoteStreams() async {
-        for body in [
-            """
-            {"message":{"role":"assistant","content":"Partial"},"done":false}
-            """,
-            """
-            {"message":{"role":"assistant","content":"Remote"},"done":true,"remote_host":"https://example.com"}
-            """
-        ] {
-            let client = ModelClient(exchange: { _ in throw TestError.unexpectedRequest }) { _, receive in
-                let data = Data(body.utf8)
-                try await receive(data)
-                return data.count
-            }
-            await #expect(throws: ModelExecutionError.unexpectedResponse) {
-                try await client.generateStreaming(request(.ollama, "http://127.0.0.1:11434")) { _ in }
-            }
-        }
-    }
-
-    @Test func cloudOllamaAliasesAreRejected() async {
-        let client = ModelClient { _ in throw TestError.unexpectedRequest }
-
-        await #expect(throws: ModelExecutionError.invalidConfiguration) {
-            try await client.generate(request(.ollama, "http://127.0.0.1:11434", model: "large:cloud"))
-        }
+        #expect(output.networkBytes == 0)
     }
 
     @Test func openAIUsesStatelessResponses() async throws {
@@ -255,7 +200,7 @@ struct ModelClientTests {
         let client = ModelClient { _ in throw TestError.unexpectedRequest }
 
         await #expect(throws: ModelExecutionError.invalidConfiguration) {
-            try await client.generate(request(.ollama, "http://192.0.2.1:11434/api/chat"))
+            try await client.generate(request(.mlx, "http://192.0.2.1"))
         }
     }
 
