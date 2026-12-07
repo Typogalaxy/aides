@@ -15,9 +15,11 @@ var desktopDependencies: [Target.Dependency] = ["AidesCore"]
 var executionDependencies: [Target.Dependency] = ["AidesCore"]
 if enableMLX {
     dependencies += [
-        .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.32.3"),
-        .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.32.3"),
-        .package(url: "https://github.com/huggingface/swift-transformers.git", exact: "1.3.0")
+        // The exact commit from upstream PR #870 provides Qwen4 MoE.
+        .package(url: "https://github.com/ml-explore/mlx-swift-lm", revision: "c944f3c7dff879844967e737857c3d81d886331f"),
+        .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.33.0"),
+        .package(url: "https://github.com/huggingface/swift-transformers.git", exact: "1.4.0"),
+        .package(url: "https://github.com/huggingface/swift-jinja.git", exact: "3.3.0")
     ]
     executionDependencies += [
         .product(name: "MLX", package: "mlx-swift"),

@@ -177,11 +177,19 @@ public actor MLXRuntime {
             let promptTokens = input.text.tokens.size
             let remaining = local.contextLength - promptTokens
             guard remaining > 0 else { throw ModelExecutionError.inputLimit }
-            let parameters = GenerateParameters(maxTokens: min(request.maxOutputTokens, remaining))
+            let parameters = GenerateParameters(
+                maxTokens: min(request.maxOutputTokens, remaining), prefill: .init(stepSize: 512)
+            )
+            let promptPrimesReasoning = context.configuration.reasoningConfig.map { reasoning in
+                ReasoningEventEmitter.promptEndsInsideReasoning(
+                    promptTokens: input.text.tokens.flattened().asArray(Int.self),
+                    config: reasoning, tokenizer: context.tokenizer
+                )
+            } ?? false
             let iterator = try TokenIterator(input: input, model: context.model, parameters: parameters)
             let (events, worker) = generateTask(
                 promptTokenCount: promptTokens, modelConfiguration: context.configuration,
-                tokenizer: context.tokenizer, iterator: iterator
+                tokenizer: context.tokenizer, iterator: iterator, reasoningPrimedInside: promptPrimesReasoning
             )
             return try await withTaskCancellationHandler {
                 var text = ""
@@ -202,7 +210,7 @@ public actor MLXRuntime {
                         await onText(chunk)
                     case .info(let info):
                         completion = info
-                    case .toolCall, .rejectedToolCall:
+                    case .reasoning, .steering, .toolCall, .rejectedToolCall:
                         // Aides owns tool dispatch and only consumes model text here.
                         break
                     }
