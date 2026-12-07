@@ -2,8 +2,9 @@
 
 Run `scripts/macos/package.sh` from a macOS checkout to build an ad-hoc-signed
 development disk image in `dist/`. Pull request builds upload the same kind of disk image
-as a GitHub Actions artifact. Install the app by dragging Aides into
-Applications before starting its server.
+as a GitHub Actions artifact. Drag Aides into Applications and open it. Aides
+opens the workspace, starts the bundled App Server, and pairs this Mac
+automatically.
 
 Aides builds without a Sparkle feed check the latest stable GitHub Release in
 `Typogalaxy/aides` at startup and every six hours. Publish a higher three-part
@@ -13,11 +14,12 @@ its sidebar button opens the Release page for downloading and installing the
 DMG. **Settings → Application** also offers a manual check. This works with
 ad-hoc-signed DMGs and requires no appcast or Developer ID.
 
-The app includes `AidesServer` and a per-user launch agent helper. The helper's
-commands are `start`, `stop`, `status`, and `invite`. The running background
-service owns its own lifecycle. Closing or updating the desktop app does not
-stop server tasks. After updating the host Mac, restart the background service
-once active work reaches a safe stopping point so it loads the new executable.
+The app includes `AidesServer` and a per-user launch agent helper. A local
+server keeps running after the desktop window closes. After updating the host
+Mac, restart the background service once active work reaches a safe stopping
+point so it loads the new executable. Use **Settings → Server & Devices** to
+view the active server and switch this Mac to client mode. A Mac in client mode
+keeps its local App Server disabled across restarts.
 
 ## Cloud Models preview
 
@@ -62,8 +64,12 @@ tailscale serve --bg 8317
 tailscale serve status
 ```
 
-Enter the printed `https://…ts.net` address in the desktop connection settings
-and pair with a fresh code from the server. Limit access with your tailnet
+On the client Mac, go to **Settings → Server & Devices**, enter the printed
+`https://…ts.net` address, and pair with a fresh code from the server. Moving
+from an existing workspace on that Mac to the remote server requires confirming
+permanent deletion of that Mac's workspace. Aides deletes local workspace data only
+after the remote server is verified and retains the files in linked external
+folders. Limit access with your tailnet
 rules. Keep Aides private with Serve and use `tailscale serve --https=443 off`
 to turn off this HTTPS proxy when done. A reverse proxy you already manage
 also works if it exposes trusted HTTPS only on your private network and

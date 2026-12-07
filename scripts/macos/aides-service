@@ -4,20 +4,96 @@ umask 077
 
 contents="$(cd "$(dirname "$0")/.." && pwd -P)"
 server="$contents/Helpers/AidesServer"
-label=org.typogalaxy.aides.server
+label="${AIDES_SERVICE_LABEL:-org.typogalaxy.aides.server}"
+if [[ "$label" != org.typogalaxy.aides.server && ! "$label" =~ ^org\.typogalaxy\.aides\.server\.tests\.[a-f0-9]+$ ]]; then
+    printf 'Invalid Aides background service label.\n' >&2
+    exit 64
+fi
 domain="gui/$(id -u)"
 service="$domain/$label"
-data_dir="${AIDES_DATA_DIR:-$HOME/Library/Application Support/Aides}"
-port="${AIDES_PORT:-8317}"
-host="${AIDES_HOST:-127.0.0.1}"
-agents="$HOME/Library/LaunchAgents"
+fixture=""
+if [[ "$label" == org.typogalaxy.aides.server ]]; then
+    support="$HOME/Library/Application Support"
+    agents="$HOME/Library/LaunchAgents"
+else
+    fixture="${AIDES_SERVICE_TEST_ROOT:-}"
+    [[ "$fixture" == /* && -d "$fixture" && ! -L "$fixture" && -O "$fixture" ]] ||
+        { printf 'Aides tests require an isolated fixture directory.\n' >&2; exit 64; }
+    fixture="$(cd "$fixture" && pwd -P)"
+    [[ "$fixture" =~ ^/private/tmp/aides-[A-Za-z0-9._-]+$ ]] ||
+        { printf 'Aides test fixtures must be under /private/tmp.\n' >&2; exit 64; }
+    support="$fixture/Application Support"
+    agents="$fixture/LaunchAgents"
+    [[ ! -L "$support" && ! -L "$agents" ]] ||
+        { printf 'Aides test fixture directories cannot be symbolic links.\n' >&2; exit 64; }
+fi
 configuration="$agents/$label.plist"
+control="$support/Aides Server Control"
+selection="$control/workspace"
+fresh_root="$support/Aides Local Workspaces"
+
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+configured() { plutil -extract "EnvironmentVariables.$1" raw "$configuration" 2>/dev/null || true; }
+valid_workspace_id() { [[ "$1" =~ ^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$ ]]; }
+is_loaded() { launchctl print "$service" >/dev/null 2>&1; }
+is_disabled() {
+    local listing
+    listing="$(launchctl print-disabled "$domain")" || return 1
+    awk -v label="\"$label\"" '$1 == label && $2 == "=>" && ($3 == "disabled" || $3 == "true") { found=1 } END { exit !found }' <<< "$listing"
+}
+
+require_stopped() {
+    is_disabled && ! is_loaded || fail 'Stop and disable the Aides background service before changing the workspace.'
+}
+
+[[ -x "$server" ]] || fail 'AidesServer is missing from the app bundle.'
+configured_data="$(configured AIDES_DATA_DIR)"
+legacy_data="${AIDES_DATA_DIR:-$support/Aides}"
+if [[ -n "$fixture" ]]; then
+    legacy_data="$support/Aides"
+    if [[ -n "$configured_data" && "$configured_data" != "$legacy_data" ]]; then
+        [[ "$configured_data" == "$fresh_root/"* ]] &&
+            valid_workspace_id "${configured_data#"$fresh_root/"}" || fail 'Aides test workspace must remain inside its fixture.'
+    fi
+fi
+data_dir="${configured_data:-$legacy_data}"
+port="$(configured AIDES_PORT)"
+port="${port:-${AIDES_PORT:-8317}}"
+host="$(configured AIDES_HOST)"
+host="${host:-${AIDES_HOST:-127.0.0.1}}"
+selected=""
+if [[ -e "$selection" || -L "$selection" ]]; then
+    [[ -f "$selection" && ! -L "$selection" ]] || fail 'Cannot read the selected local workspace.'
+    selected="$(cat "$selection")"
+    valid_workspace_id "$selected" || fail 'Invalid selected local workspace.'
+    data_dir="$fresh_root/$selected"
+fi
+if [[ -n "$fixture" ]]; then
+    [[ ! -L "$control" && ! -L "$fresh_root" && ! -L "$data_dir" ]] ||
+        fail 'Aides test workspace cannot traverse symbolic links.'
+fi
+[[ "$data_dir" == /* && "$data_dir" != / && "$data_dir" != *$'\n'* ]] || fail 'Invalid local workspace location.'
+[[ "$port" =~ ^[0-9]{4,5}$ && $((10#$port)) -ge 1024 && $((10#$port)) -le 65535 ]] || fail 'Invalid Aides server port.'
+case "$host" in
+    127.0.0.1) address="http://127.0.0.1:$((10#$port))" ;;
+    ::1) address="http://[::1]:$((10#$port))" ;;
+    *) fail 'Aides requires a loopback server address.' ;;
+esac
 log_dir="$data_dir/Logs"
+
+verify_workspace() {
+    [[ -z "$1" || "$1" == "$data_dir" ]] || fail 'The local workspace location changed. No workspace data was removed.'
+}
+
+run_server() {
+    AIDES_DATA_DIR="$data_dir" AIDES_PORT="$port" AIDES_HOST="$host" "$server" "$@"
+}
 
 case "${1:-}" in
     start)
-        [[ -x "$server" ]] || { printf 'AidesServer is missing from the app bundle.\n' >&2; exit 1; }
-        if launchctl print "$service" >/dev/null 2>&1; then
+        if is_loaded; then
+            [[ -z "$selected" || "$configured_data" == "$data_dir" ]] || fail 'The running service owns a different local workspace.'
+            launchctl enable "$service"
             launchctl kickstart "$service"
             exit
         fi
@@ -47,7 +123,10 @@ case "${1:-}" in
                     exit 64
                 fi
             else
-                value="$(plutil -extract "EnvironmentVariables.$variable" raw "$configuration" 2>/dev/null || true)"
+                value=""
+                if [[ -z "$selected" || "$configured_data" == "$data_dir" ]]; then
+                    value="$(configured "$variable")"
+                fi
             fi
             if [[ -n "$value" ]]; then
                 plutil -insert "EnvironmentVariables.$variable" -string "$value" "$staged"
@@ -58,20 +137,56 @@ case "${1:-}" in
         launchctl bootstrap "$domain" "$configuration"
         ;;
     stop)
+        verify_workspace "${2:-}"
         launchctl disable "$service"
-        if launchctl print "$service" >/dev/null 2>&1; then
-            launchctl bootout "$service"
+        if is_loaded; then
+            launchctl bootout "$service" || ! is_loaded
         fi
+        require_stopped
+        for ((attempt = 0; attempt < 50; attempt++)); do
+            if run_server workspace-stopped >/dev/null 2>&1; then exit; fi
+            sleep 0.1
+        done
+        run_server workspace-stopped
         ;;
     status)
         launchctl print "$service" 2>/dev/null
         ;;
+    address)
+        printf '%s\n' "$address"
+        ;;
     invite)
-        export AIDES_DATA_DIR="$data_dir"
-        exec "$server" invite
+        run_server invite
+        ;;
+    workspace-location)
+        printf '%s\n' "$data_dir"
+        ;;
+    workspace-data)
+        run_server workspace-data "${2:-}"
+        ;;
+    erase-workspace)
+        [[ -n "${2:-}" ]] || fail 'The local workspace location must be confirmed explicitly.'
+        verify_workspace "$2"
+        require_stopped
+        run_server workspace-erase
+        ;;
+    prepare-fresh)
+        workspace_id="${2:-}"
+        valid_workspace_id "$workspace_id" || fail 'Invalid fresh local workspace identifier.'
+        require_stopped
+        run_server workspace-stopped
+        if [[ "$selected" != "$workspace_id" ]]; then
+            [[ ! -e "$fresh_root/$workspace_id" && ! -L "$fresh_root/$workspace_id" ]] || fail 'The new local workspace location already exists.'
+            mkdir -p "$control" "$fresh_root"
+            [[ ! -L "$control" && ! -L "$fresh_root" ]] || fail 'Cannot create the selected local workspace safely.'
+            staged="$(mktemp "$control/.workspace.XXXXXX")"
+            trap 'rm -f "$staged"' EXIT
+            printf '%s\n' "$workspace_id" > "$staged"
+            mv -f "$staged" "$selection"
+        fi
         ;;
     *)
-        printf 'Usage: aides-service {start|stop|status|invite}\n' >&2
+        printf 'Usage: aides-service {start|stop|status|address|invite|workspace-location|workspace-data|erase-workspace|prepare-fresh}\n' >&2
         exit 64
         ;;
 esac

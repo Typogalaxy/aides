@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SQLite3
 
@@ -48,17 +49,7 @@ public actor StateStore<State: Codable & Sendable> {
                 "CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK (id = 1), payload BLOB NOT NULL)",
                 on: database
             )
-            let payload: Data? = try Self.statement("SELECT payload FROM state WHERE id = 1", on: database) { query in
-                switch sqlite3_step(query) {
-                case SQLITE_DONE: return nil
-                case SQLITE_ROW:
-                    guard let bytes = sqlite3_column_blob(query, 0) else {
-                        throw StorageError("Persistent state is empty")
-                    }
-                    return Data(bytes: bytes, count: Int(sqlite3_column_bytes(query, 0)))
-                default: throw Self.failure(database)
-                }
-            }
+            let payload = try Self.readPayload(on: database)
             if let payload { return try AppJSON.decoder().decode(State.self, from: payload) }
             let initial = defaultState()
             try Self.save(initial, on: database)
@@ -68,6 +59,24 @@ public actor StateStore<State: Codable & Sendable> {
     }
 
     public func snapshot() -> State { state }
+
+    /// Inspects an existing database without creating or migrating the workspace.
+    public static func readExisting(directory: URL) throws -> State? {
+        // SQLite's no-follow flag rejects symbolic links in all path components.
+        // Use the system's physical directory path and leave the database filename unresolved.
+        guard let resolved = realpath(directory.path, nil) else {
+            if errno == ENOENT { return nil }
+            throw StorageError("Could not resolve the local workspace directory")
+        }
+        defer { free(resolved) }
+        let physical = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+        let url = physical.appending(path: "aides.sqlite3")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try withDatabase(at: url, flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW) { database in
+            guard let payload = try readPayload(on: database) else { return nil }
+            return try AppJSON.decoder().decode(State.self, from: payload)
+        }
+    }
 
     @discardableResult
     public func update<Result: Sendable>(_ change: @Sendable (inout State) throws -> Result) throws -> Result {
@@ -95,9 +104,26 @@ public actor StateStore<State: Codable & Sendable> {
         }
     }
 
-    private static func withDatabase<Result>(at url: URL, _ body: (OpaquePointer) throws -> Result) throws -> Result {
+    private static func readPayload(on database: OpaquePointer) throws -> Data? {
+        try statement("SELECT payload FROM state WHERE id = 1", on: database) { query in
+            switch sqlite3_step(query) {
+            case SQLITE_DONE: return nil
+            case SQLITE_ROW:
+                guard let bytes = sqlite3_column_blob(query, 0) else {
+                    throw StorageError("Persistent state is empty")
+                }
+                return Data(bytes: bytes, count: Int(sqlite3_column_bytes(query, 0)))
+            default: throw failure(database)
+            }
+        }
+    }
+
+    private static func withDatabase<Result>(
+        at url: URL, flags: Int32 = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
+        _ body: (OpaquePointer) throws -> Result
+    ) throws -> Result {
         var handle: OpaquePointer?
-        let result = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+        let result = sqlite3_open_v2(url.path, &handle, flags, nil)
         defer { sqlite3_close(handle) }
         guard let handle, result == SQLITE_OK else { throw StorageError("Could not open local database") }
         sqlite3_busy_timeout(handle, 3_000)

@@ -8,10 +8,14 @@ struct Host: Sendable {
     let bind: String
     let port: Int
 
-    init(environment: [String: String] = ProcessInfo.processInfo.environment) throws {
+    static func workspaceDirectory(environment: [String: String]) -> URL {
         let appSupport = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Library/Application Support/Aides", directoryHint: .isDirectory)
-        let configuredDirectory = environment["AIDES_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? appSupport
+        return environment["AIDES_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? appSupport
+    }
+
+    init(environment: [String: String] = ProcessInfo.processInfo.environment) throws {
+        let configuredDirectory = Self.workspaceDirectory(environment: environment)
         try FileManager.default.createDirectory(
             at: configuredDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
@@ -54,9 +58,20 @@ struct Host: Sendable {
     }
 
     func acquireProcessLock() throws -> Int32 {
-        let path = directory.appending(path: "server.lock").path
-        let descriptor = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        let folder = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard folder >= 0 else { throw StorageError("Cannot open server workspace") }
+        defer { close(folder) }
+        return try Self.acquireProcessLock(in: folder)
+    }
+
+    static func acquireProcessLock(in folder: Int32) throws -> Int32 {
+        let descriptor = openat(folder, "server.lock", O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
         guard descriptor >= 0 else { throw StorageError("Cannot open server lock") }
+        var metadata = stat()
+        guard fstat(descriptor, &metadata) == 0, metadata.st_uid == getuid(), metadata.st_mode & S_IFMT == S_IFREG else {
+            close(descriptor)
+            throw StorageError("Cannot verify server lock")
+        }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             close(descriptor)
             throw StorageError("An Aides server already owns this data directory")

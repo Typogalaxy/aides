@@ -6,8 +6,25 @@ import Vapor
 struct Entry {
     static func main() async throws {
         umask(0o077)
-        let host = try Host()
         let command = CommandLine.arguments.dropFirst().first ?? "serve"
+        if ["workspace-data", "workspace-stopped", "workspace-erase"].contains(command) {
+            let workspace = HostWorkspace(directory: Host.workspaceDirectory(environment: ProcessInfo.processInfo.environment))
+            do {
+                switch command {
+                case "workspace-data":
+                    let device = CommandLine.arguments.dropFirst(2).first.flatMap(UUID.init(uuidString:))
+                    print(workspace.containsUserData(ignoringLocalDevice: device) ? "yes" : "no")
+                case "workspace-stopped": try workspace.verifyStopped()
+                case "workspace-erase": try workspace.erase()
+                default: break
+                }
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(EXIT_FAILURE)
+            }
+            return
+        }
+        let host = try Host()
         if command == "invite" {
             print(try host.createInvite())
             return
