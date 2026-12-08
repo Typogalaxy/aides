@@ -25,7 +25,12 @@ and `qwen2.5-vl-3b-instruct-4bit` snapshots. The script copies those snapshots
 into its own workspace and tests text, vision, streaming, cancellation, and
 workspace upgrade with external networking denied.
 
-Aides builds without a Sparkle feed check the latest stable GitHub Release in
+Aides release builds check a signed Sparkle feed hosted on GitHub Releases.
+Use **Settings → Application → Check for updates** to download and install an
+update and reopen Aides. Existing installations through 0.1.1 need to install
+the first Sparkle-enabled DMG once before in-app installation becomes available.
+
+Builds without a Sparkle feed check the latest stable GitHub Release in
 `Typogalaxy/aides` at startup and every six hours. Publish a higher three-part
 version tag and attach a matching `Aides-<version>-<architecture>.dmg` or
 `Aides-<version>-<architecture>-development.dmg`. When Aides detects an update,
@@ -96,30 +101,36 @@ forwards requests to the same loopback listener.
 
 ## Signed releases
 
-Configure a protected GitHub Actions environment named `macos-release`. It
-should allow only trusted release tags. Give the environment these secrets:
+Configure a protected GitHub Actions environment named `macos-release` for
+trusted release tags. Set `AIDES_UPDATE_PUBLIC_KEY` as an environment variable
+and `AIDES_SPARKLE_PRIVATE_KEY` as an environment secret. Use Sparkle's
+`generate_keys` with a dedicated account for Aides, and export its private key
+with `-x`. Keep a secure backup and reuse this signing key for subsequent
+releases so installed apps can verify them.
+
+Push a stable tag such as `0.1.2` on a commit already merged into the default
+branch. The workflow packages and verifies the Apple silicon DMG, signs the
+DMG and appcast with Sparkle's EdDSA key, and publishes the DMG,
+`appcast.xml`, and `SHA256SUMS.txt` together. Sparkle checks the signed
+appcast at `https://github.com/Typogalaxy/aides/releases/latest/download/appcast.xml`
+and verifies the downloaded DMG before extraction. The workflow uses its run
+number as the Sparkle build number. Publish stable releases in version order
+through this workflow so the latest release always includes the signed feed.
+
+The workflow defaults to ad hoc code signing without Apple notarization. To
+also use Developer ID and notarize the DMG, configure these additional
+environment secrets:
 
 | Secret | Contents |
 | --- | --- |
 | `AIDES_DEVELOPER_ID_P12` | Base64-encoded Developer ID Application certificate and private key exported as a password-protected PKCS#12 file |
 | `AIDES_DEVELOPER_ID_PASSWORD` | Password for that PKCS#12 export |
 | `AIDES_NOTARY_P8` | Base64-encoded App Store Connect team API key file used by the Apple notary service |
-| `AIDES_SPARKLE_PRIVATE_KEY` | Sparkle EdDSA private key exported using Sparkle's `generate_keys` tool |
 
-Set these environment variables under GitHub's Variables tab:
+Set these additional environment variables:
 
 | Variable | Contents |
 | --- | --- |
 | `AIDES_CODESIGN_IDENTITY` | Developer ID Application certificate name |
 | `AIDES_NOTARY_KEY_ID` | App Store Connect team API key ID |
 | `AIDES_NOTARY_ISSUER` | App Store Connect issuer ID |
-| `AIDES_UPDATE_PUBLIC_KEY` | Public EdDSA key from the same Sparkle key pair |
-
-Use a stable tag such as `v0.1.0` on a commit already merged into the default
-branch. The workflow builds both products, bundles Sparkle, signs the
-disk image, notarizes and staples it, then publishes the disk image,
-`appcast.xml`, and `SHA256SUMS.txt` together. The public appcast links to the
-exact versioned DMG. Keep the Sparkle signing key stable across releases so
-installed apps can verify future updates. The workflow assigns the stable
-update feed to the latest public GitHub Release. Publish stable tags in version
-order.

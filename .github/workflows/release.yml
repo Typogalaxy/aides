@@ -2,7 +2,7 @@ name: Release macOS
 
 on:
   push:
-    tags: ['v*']
+    tags: ['[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
@@ -29,8 +29,8 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo 'Stable release tags must look like v1.2.3.' >&2
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Stable release tags must look like 1.2.3 or v1.2.3.' >&2
             exit 1
           fi
           git merge-base --is-ancestor "$GITHUB_SHA" "refs/remotes/origin/$DEFAULT_BRANCH"
@@ -45,7 +45,7 @@ jobs:
           swift build -c release -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' --product AidesServer
           products="$(swift build -c release --show-bin-path)"
           printf 'products=%s\n' "$products" >> "$GITHUB_OUTPUT"
-      - name: Sign, notarize and package
+      - name: Package and sign the update
         env:
           PRODUCTS_DIR: ${{ steps.build.outputs.products }}
           AIDES_DEVELOPER_ID_P12: ${{ secrets.AIDES_DEVELOPER_ID_P12 }}
