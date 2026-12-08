@@ -7,7 +7,7 @@ extension CloudProvider {
 
     var modelSeries: String {
         switch self {
-        case .openAI: "GPT / ChatGPT"
+        case .openAI: "ChatGPT"
         case .xAI: "Grok"
         case .anthropic: "Claude"
         case .google: "Gemini"
@@ -531,13 +531,9 @@ private struct CloudSeriesTitle: View {
     let prominence: DesktopTypography.UIStyle
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(provider.modelSeries).desktopUIFont(prominence, weight: .semibold)
-            if provider.name != provider.modelSeries {
-                Text(provider.name).desktopUIFont(.caption2).foregroundStyle(.secondary)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
+        Text(provider.modelSeries)
+            .desktopUIFont(prominence, weight: .semibold)
+            .lineLimit(1)
     }
 }
 
