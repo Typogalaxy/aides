@@ -99,6 +99,7 @@ final class DesktopUpdates {
     func check() {
 #if canImport(Sparkle)
         if usesSparkle {
+            start()
             controller?.checkForUpdates(nil)
             return
         }
