@@ -552,27 +552,15 @@ private struct CloudSeriesLogo: View {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 19, height: 19)
+                    .frame(width: 21, height: 21)
             } else {
-                Text(monogram)
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(red: 0.22, green: 0.24, blue: 0.31))
+                Image(systemName: "cpu")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.gray)
             }
         }
         .frame(width: 29, height: 29)
         .accessibilityHidden(true)
-    }
-
-    private var monogram: String {
-        switch provider {
-        case .openAI: "GPT"
-        case .xAI: "GR"
-        case .anthropic: "C"
-        case .google: "GE"
-        case .deepSeek: "DS"
-        case .qwen: "Q"
-        case .miniMax: "M"
-        }
     }
 
     @MainActor private static let images: [CloudProvider: NSImage] = {
@@ -580,7 +568,7 @@ private struct CloudSeriesLogo: View {
             .flatMap(Bundle.init(url:))
         let resources = packaged ?? Bundle.module
         return Dictionary(uniqueKeysWithValues: CloudProvider.allCases.compactMap { provider in
-            let fileName = "provider-\(provider.displayLabel.lowercased())"
+            let fileName = "provider-\(provider.rawValue.lowercased())"
             guard let file = resources.url(forResource: fileName, withExtension: "png"),
                   let image = NSImage(contentsOf: file) else { return nil }
             return (provider, image)
