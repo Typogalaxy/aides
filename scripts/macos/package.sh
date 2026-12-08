@@ -22,8 +22,8 @@ if [[ "$(uname -m)" != arm64 || "${AIDES_ENABLE_MLX:-1}" == 0 ]]; then
     exit 1
 fi
 if [[ -n "$feed_url" || -n "$update_key" ]]; then
-    if [[ "$identity" == - || "$feed_url" != https://* || -z "$update_key" ]]; then
-        printf 'Updates require a Developer ID identity, HTTPS appcast URL and Sparkle public key.\n' >&2
+    if [[ "$feed_url" != https://* || ! "$update_key" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+        printf 'Updates require an HTTPS appcast URL and a base64-encoded Sparkle public key.\n' >&2
         exit 64
     fi
     export AIDES_ENABLE_SPARKLE=1
@@ -95,6 +95,7 @@ done
 if [[ -n "$feed_url" ]]; then
     plutil -insert SUFeedURL -string "$feed_url" "$contents/Info.plist"
     plutil -insert SUPublicEDKey -string "$update_key" "$contents/Info.plist"
+    plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$contents/Info.plist"
     plutil -insert SURequireSignedFeed -bool YES "$contents/Info.plist"
     plutil -insert SUEnableAutomaticChecks -bool YES "$contents/Info.plist"
     plutil -insert SUAllowsAutomaticUpdates -bool NO "$contents/Info.plist"
@@ -128,8 +129,10 @@ codesign --verify --deep --strict "$app"
 architecture="$(uname -m)"
 file_name="Aides-$version-$architecture.dmg"
 if [[ "$identity" == - ]]; then
-    file_name="Aides-$version-$architecture-development.dmg"
-    printf 'This DMG is locally signed for development and has no Apple notarization.\n' >&2
+    if [[ -z "$feed_url" ]]; then
+        file_name="Aides-$version-$architecture-development.dmg"
+    fi
+    printf 'This DMG uses ad hoc signing and has no Apple notarization.\n' >&2
 fi
 dmg="$stage/$file_name"
 # Leave space for filesystem metadata when the updater adds nested signed bundles.
