@@ -9,6 +9,7 @@ public struct ChatAttachmentLabel: Codable, Identifiable, Equatable, Sendable {
     public let id: UUID
     public let name: String
     public let kind: ChatAttachmentKind
+    public let isImage: Bool?
 }
 
 public struct ChatFileAttachment: Codable, Identifiable, Sendable {
@@ -21,6 +22,7 @@ public struct ChatFileAttachment: Codable, Identifiable, Sendable {
     public let name: String
     public let kind: ChatAttachmentKind
     public let text: String?
+    public let image: Data?
     public let entries: [String]?
     public let truncated: Bool?
 
@@ -29,6 +31,7 @@ public struct ChatFileAttachment: Codable, Identifiable, Sendable {
         self.name = name
         kind = .file
         self.text = text
+        image = nil
         entries = nil
         truncated = nil
     }
@@ -38,30 +41,50 @@ public struct ChatFileAttachment: Codable, Identifiable, Sendable {
         self.name = name
         kind = .folder
         text = nil
+        image = nil
         self.entries = entries
         self.truncated = truncated
     }
 
+    public init(name: String, image: Data) {
+        id = UUID()
+        self.name = name
+        kind = .file
+        text = nil
+        self.image = image
+        entries = nil
+        truncated = nil
+    }
+
     public var label: ChatAttachmentLabel {
-        ChatAttachmentLabel(id: id, name: name, kind: kind)
+        ChatAttachmentLabel(id: id, name: name, kind: kind, isImage: image == nil ? nil : true)
     }
 
     public static func validate(_ attachments: [Self]) throws {
         guard attachments.count <= maximumCount else { throw ChatAttachmentError.count }
         guard Set(attachments.map(\.id)).count == attachments.count else { throw ChatAttachmentError.invalid }
         var total = 0
+        var imageCount = 0
         for attachment in attachments {
             guard Self.isAllowedName(attachment.name) else { throw ChatAttachmentError.invalid }
             total += attachment.name.utf8.count
             switch attachment.kind {
             case .file:
+                if let image = attachment.image {
+                    guard attachment.text == nil, attachment.entries == nil, attachment.truncated == nil,
+                          ChatImageSnapshot.isValid(image) else {
+                        throw ChatAttachmentError.image
+                    }
+                    imageCount += 1
+                    continue
+                }
                 guard let text = attachment.text, attachment.entries == nil, attachment.truncated == nil,
                       text.utf8.count <= maximumFileBytes, Self.isPlainText(text) else {
                     throw ChatAttachmentError.text
                 }
                 total += text.utf8.count
             case .folder:
-                guard let entries = attachment.entries, attachment.text == nil, attachment.truncated != nil,
+                guard let entries = attachment.entries, attachment.text == nil, attachment.image == nil, attachment.truncated != nil,
                       entries.count <= maximumFolderEntries, Set(entries).count == entries.count else {
                     throw ChatAttachmentError.invalid
                 }
@@ -72,11 +95,12 @@ public struct ChatFileAttachment: Codable, Identifiable, Sendable {
                 }
             }
         }
+        guard imageCount <= ChatImageSnapshot.maximumImageCount else { throw ChatAttachmentError.imageCount }
         guard total <= maximumTotalBytes else { throw ChatAttachmentError.totalSize }
     }
 
     private static func isAllowedName(_ value: String) -> Bool {
-        !value.contains("/") && (try? ProjectFiles.validate(path: value)) != nil
+        (try? ChatAttachmentFiles.validate(name: value)) != nil
     }
 
     private static func isPlainText(_ value: String) -> Bool {
@@ -90,14 +114,18 @@ public enum ChatAttachmentError: LocalizedError {
     case count
     case invalid
     case text
+    case image
+    case imageCount
     case totalSize
 
     public var errorDescription: String? {
         switch self {
-        case .count: "Attach up to five files or folders per message."
+        case .count: "Attach up to five items per message."
         case .invalid: "Choose a regular file or a specific folder outside protected locations."
         case .text: "Choose a UTF-8 text file no larger than 32 KiB."
-        case .totalSize: "Keep the combined attachments under 64 KiB."
+        case .image: "Choose a supported image under 32 MiB."
+        case .imageCount: "Attach up to three images per message."
+        case .totalSize: "Keep the combined text and folder attachments under 64 KiB."
         }
     }
 }

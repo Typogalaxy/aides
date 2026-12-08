@@ -1,4 +1,11 @@
 {
+  "Choose a local model with image input to send pictures.": "请选择支持图像输入的本地模型发送图片。",
+  "Choose a supported image under 32 MiB.": "请选择小于 32 MiB 的受支持图片。",
+  "Attach up to three images per message.": "每条消息最多可附加三张图片。",
+  "Attach up to five items per message.": "每条消息最多可附加五项。",
+  "Keep the combined text and folder attachments under 64 KiB.": "文本文件和文件夹附件合计须小于 64 KiB。",
+  "Only interrupted replies in active conversations can be retried.": "只有活跃对话中被中断的回复才可以重试。",
+  "The replacement model is ready. Retry to continue.": "替换模型已就绪，请重试以继续。",
   "Select a local model that supports the requested Computer Use input.": "请选择支持所需电脑操作输入的本地模型。",
   "Select a local model with image input before attaching a window.": "添加窗口快照前请选择支持图像输入的本地模型。",
   "Select an available local model before attaching files or folders.": "添加文件或文件夹前请选择可用的本地模型。",

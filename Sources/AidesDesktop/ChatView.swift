@@ -183,8 +183,8 @@ struct ChatView: View {
             if !draftAttachments.isEmpty {
                 draftAttachmentList
             }
-            if !draftAttachments.isEmpty && selectedModel?.supportsLocalFiles != true {
-                Text(L10n.text("Choose an available local model to send files or folders."))
+            if let attachmentWarning {
+                Text(attachmentWarning)
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -324,22 +324,22 @@ struct ChatView: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help(L10n.text("Add files and folders"))
-        .accessibilityLabel(L10n.text("Add files and folders"))
+        .help(L10n.text("Add images or files"))
+        .accessibilityLabel(L10n.text("Add images or files"))
         .disabled(workspace.isWorking || isPickingFiles)
         .popover(isPresented: $showsFilesMenu, arrowEdge: .bottom) {
             Button {
                 showsFilesMenu = false
                 Task { await pickFiles() }
             } label: {
-                Label(L10n.text("Files and Folders"), systemImage: "paperclip")
+                Label(L10n.text("Images and Files"), systemImage: "paperclip")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.borderless)
             .padding(10)
             .frame(minWidth: 180)
             .disabled(!canPickFiles)
-            .help(L10n.text("Choose local files or folders"))
+            .help(L10n.text("Choose local images or files"))
         }
     }
 
@@ -347,12 +347,21 @@ struct ChatView: View {
         selectedModel?.supportsLocalFiles == true
     }
 
+    private var attachmentWarning: String? {
+        guard !draftAttachments.isEmpty else { return nil }
+        guard canPickFiles else { return L10n.text("Choose an available local model to send attachments.") }
+        if draftAttachments.contains(where: { $0.image != nil }), selectedModel?.acceptsLocalImages != true {
+            return L10n.text("Choose a local model with image input to send pictures.")
+        }
+        return nil
+    }
+
     private var draftAttachmentList: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(draftAttachments) { attachment in
                     HStack(spacing: 6) {
-                        Label(attachment.name, systemImage: attachment.kind == .folder ? "folder" : "doc")
+                        Label(attachment.name, systemImage: attachment.label.icon)
                             .lineLimit(1)
                         Button {
                             draftAttachments.removeAll { $0.id == attachment.id }
@@ -379,7 +388,9 @@ struct ChatView: View {
         isPickingFiles = true
         defer { isPickingFiles = false }
         do {
-            if let selected = try await ChatFilePicker.select(keeping: draftAttachments) {
+            if let selected = try await ChatFilePicker.select(
+                keeping: draftAttachments, supportsImages: selectedModel?.acceptsLocalImages == true
+            ) {
                 draftAttachments = selected
             }
         } catch {
@@ -390,7 +401,7 @@ struct ChatView: View {
     private var canSendDraft: Bool {
         workspace.isConnected && !workspace.isConnectionBusy && workspace.connectionError == nil &&
             !workspace.isWorking && pendingReply == nil && !isPickingFiles && !draft.trimmed.isEmpty &&
-            selectedModel != nil && (draftAttachments.isEmpty || canPickFiles)
+            selectedModel != nil && attachmentWarning == nil
     }
 
     private func sendDraft() {
@@ -480,7 +491,7 @@ private struct ChatMessageView: View {
                             .textSelection(.enabled)
                         if let attachments = message.attachments {
                             ForEach(attachments) { attachment in
-                                Label(attachment.name, systemImage: attachment.kind == .folder ? "folder" : "doc")
+                                Label(attachment.name, systemImage: attachment.icon)
                                     .desktopUIFont(.caption)
                                     .lineLimit(1)
                             }
@@ -641,4 +652,12 @@ private struct ReplyPreferenceSheet: View {
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+
+private extension ChatAttachmentLabel {
+    var icon: String {
+        if isImage == true { return "photo" }
+        return kind == .folder ? "folder" : "doc"
+    }
 }

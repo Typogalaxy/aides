@@ -32,8 +32,8 @@ required for local inference. The DMG includes the MLX runtime and Metal
 resources.
 
 Choose a model next to Send. Aides remembers the selection for that
-conversation. Local models can read the text files or immediate folder listings
-you attach to a message. The app sends those snapshots only to the selected
+conversation. Local models can read attached text files and immediate folder listings.
+Choose a local model with image input to attach pictures. The app sends those snapshots only to the selected
 local model. It keeps attachment names in the conversation history.
 In **Local Models → Runtime settings**, choose the context window for each
 model. The default is 64K or the model's lower supported maximum. Models load

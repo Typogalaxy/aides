@@ -11,6 +11,7 @@ import struct
 import subprocess
 import tempfile
 import time
+import uuid
 import zlib
 from pathlib import Path
 
@@ -54,7 +55,8 @@ def installation(client, variant):
 
 
 def send(owner, thread, model, text, **inputs):
-    state = owner.post("/threads/" + thread + "/messages", dict(text=text, modelID=model, **inputs))
+    endpoint = "attachment-messages" if inputs.get("attachments") else "messages"
+    state = owner.post(f"/threads/{thread}/{endpoint}", dict(text=text, modelID=model, **inputs))
     return state["tasks"][-1]["id"]
 
 
@@ -157,6 +159,12 @@ def exercise(binary, root, model_cache):
         require(task_with_status(peer, task, "completed").get("result"), "The offline text reply was empty")
         print("PASS installed App Server text reply, live streaming and cancellation with external networking denied")
 
+        vision = find(owner_models, model=VISION)
+        image = {"id": str(uuid.uuid4()), "name": "red.jpg", "kind": "file", "image": test_image(root)}
+        task = send(owner, thread, vision["id"], "What is the dominant color? Answer in English.", attachments=[image])
+        result = task_with_status(owner, task, "completed").get("result") or ""
+        require("red" in result.casefold(), "The offline vision model did not identify the red image")
+        print("PASS offline vision through a direct chat attachment")
         exercise_upgrade(server, owner, thread, text["id"], root)
     finally:
         server.stop()

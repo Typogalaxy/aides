@@ -48,15 +48,15 @@ func configureRoutes(_ app: Application, service: AidesService) {
         let device = try await service.authenticatedDevice(request)
         let input = try decode(NewMessage.self, request)
         guard input.attachments?.isEmpty != false else {
-            throw Abort(.badRequest, reason: "Use the file attachment endpoint to send files or folders.")
+            throw Abort(.badRequest, reason: "Use the attachment endpoint to send images or files.")
         }
         return try await json(service.message(in: id(request), input: input, deviceID: device))
     }
-    api.on(.POST, "threads", ":id", "attachment-messages", body: .collect(maxSize: "320kb")) { request in
+    api.on(.POST, "threads", ":id", "attachment-messages", body: .collect(maxSize: "2mb")) { request in
         let device = try await service.authenticatedDevice(request)
         let input = try decode(NewMessage.self, request)
         guard input.attachments?.isEmpty == false else {
-            throw Abort(.badRequest, reason: "Attach at least one file or folder.")
+            throw Abort(.badRequest, reason: "Attach at least one item.")
         }
         return try await json(service.message(in: id(request), input: input, deviceID: device))
     }

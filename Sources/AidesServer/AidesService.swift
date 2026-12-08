@@ -197,12 +197,15 @@ struct AidesService: Sendable {
                     previous.attachments?.contains(where: { ids.contains($0.id) }) == true
                 }) {
                     guard existing.text == text, existing.attachments == labels else {
-                        throw Abort(.conflict, reason: "Select the files and folders again before sending another message.")
+                        throw Abort(.conflict, reason: "Select the attachments again before sending another message.")
                     }
                     return
                 }
                 guard model.supportsLocalFiles else {
                     throw Abort(.badRequest, reason: "Select an available local model before attaching files or folders.")
+                }
+                guard !labels.contains(where: { $0.isImage == true }) || model.acceptsLocalImages else {
+                    throw Abort(.badRequest, reason: "Choose a local model with image input to send pictures.")
                 }
                 guard (state.pendingChatAttachments?.count ?? 0) < PendingChatAttachments.maximumPendingMessages else {
                     throw Abort(.conflict, reason: "Finish or cancel some existing messages with attachments and try again.")
