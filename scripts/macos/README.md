@@ -11,13 +11,19 @@ The DMG ships the MLX runtime, Metal library, and tokenizer resources for the
 App Server. From the repository root, verify the built package with:
 
 ```sh
-AIDES_VERIFY_MODEL=1 bash scripts/macos/verify-mlx-dmg.sh dist/Aides-0.1.0-arm64-development.dmg
+bash scripts/macos/verify-mlx-dmg.sh dist/Aides-0.1.0-arm64-development.dmg
 ```
 
-This copies the signed app into a temporary directory, runs the GPU check, and
-exercises model downloads, offline inference, and a workspace upgrade. On a
-GitHub-hosted runner without a Metal device, the package signature and MLX
-resources are still verified.
+This copies the signed app into a temporary directory, verifies its signature
+and bundled MLX resources, and runs a model-free Metal check. GitHub Actions
+runs these checks without downloading model weights. On a GitHub-hosted runner
+without a Metal device, the package signature and MLX resources are still verified.
+
+For a local offline acceptance run, point `AIDES_VERIFY_MODEL_CACHE` at an
+existing App Server cache containing the verified `qwen2.5-0.5b-instruct-4bit`
+and `qwen2.5-vl-3b-instruct-4bit` snapshots. The script copies those snapshots
+into its own workspace and tests text, vision, streaming, cancellation, and
+workspace upgrade with external networking denied.
 
 Aides builds without a Sparkle feed check the latest stable GitHub Release in
 `Typogalaxy/aides` at startup and every six hours. Publish a higher three-part

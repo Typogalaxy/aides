@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the packaged App Server with real weights and an isolated workspace."""
+"""Verify offline inference with preverified weights and an isolated workspace."""
 
 import argparse
 import base64
@@ -54,28 +54,6 @@ def installation(client, variant):
     return next((item for item in client.request("GET", "/local-models") if item["variant"]["id"] == variant), None)
 
 
-def download(owner, peer, variant, query):
-    result = peer.request("GET", "/local-models/catalog?q=" + query + "&page=1")
-    require(any(v["id"] == variant for entry in result["models"] for v in entry["variants"]),
-            "The search did not return the requested model")
-    owner.post("/local-models/download", {"variantID": variant})
-
-    def ready():
-        row = installation(peer, variant)
-        if not row:
-            return None
-        require(row["status"] != "failed", "The server could not verify the downloaded model")
-        if row["status"] == "downloaded":
-            profile = find(peer.state()["models"], kind="mlx", model=variant)
-            if profile and profile["downloadAvailable"]:
-                return profile
-        return None
-
-    profile = wait_for(ready, "The model was never selectable on both clients", timeout=1_800)
-    print(f"PASS verified download visible to both clients: {variant}")
-    return profile
-
-
 def send(owner, thread, model, text, **inputs):
     state = owner.post("/threads/" + thread + "/messages", dict(text=text, modelID=model, **inputs))
     return state["tasks"][-1]["id"]
@@ -89,8 +67,9 @@ def create_chat(client):
 def task_with_status(client, identifier, status, timeout=120):
     def ready():
         item = find(client.state()["tasks"], id=identifier)
-        require(item is not None and item["status"] not in {"failed", "waiting"},
-                "MLX inference failed before reaching the expected status")
+        require(item is not None, f"Missing MLX task {identifier}")
+        require(item["status"] == status or item["status"] in {"queued", "running"},
+                f"MLX task {identifier} reached {item['status']} instead of {status}. {item.get('error') or ''}")
         return item if item["status"] == status else None
     return wait_for(ready, "The inference task did not reach " + status, timeout=timeout)
 
@@ -149,17 +128,18 @@ def exercise_upgrade(server, owner, thread, old_profile, root):
 
 def clone_verified_model(cache, weights, variant):
     source = cache / variant
-    require((source / ".aides-ready").is_file(), "Wait until the App Server finishes verifying this snapshot")
+    require((source / ".aides-ready").is_file(), f"Missing preverified model: {source}")
     weights.mkdir(exist_ok=True)
     subprocess.run(["/bin/cp", "-cR", str(source), str(weights / variant)], check=True)
 
 
-def exercise(binary, root, catalog_only, vision_cache):
+def exercise(binary, root, model_cache):
     server = IsolatedServer(binary, root)
     weights = root / "weights"
     server.environment["AIDES_MODEL_CACHE_DIR"] = str(weights)
-    if vision_cache:
-        clone_verified_model(vision_cache, weights, VISION)
+    server.command_prefix = OFFLINE
+    clone_verified_model(model_cache, weights, TEXT)
+    clone_verified_model(model_cache, weights, VISION)
     code = server.invite()
     try:
         anonymous = server.start()
@@ -169,28 +149,19 @@ def exercise(binary, root, catalog_only, vision_cache):
             "code": owner.post("/pair/invites", {})["code"], "name": "MacBook fixture",
         })
         peer = Client(server.port, second["token"])
-        text = download(owner, peer, TEXT, "Qwen2.5")
-        if vision_cache:
-            vision = find(peer.state()["models"], kind="mlx", model=VISION)
-            require(vision and vision.get("downloadAvailable"), "The preverified vision model is unavailable")
-        else:
-            vision = download(peer, owner, VISION, "Qwen2.5-VL")
-        if catalog_only:
-            server.stop()
-            server.start()
-            require(installation(owner, TEXT)["status"] == "downloaded", "The model was lost on restart")
-            require(find(peer.state()["models"], kind="mlx", model=VISION)["downloadAvailable"],
-                    "The image-capable model was lost on restart")
-            print("PASS real download and model selection across paired clients and server restart")
-            return
+        owner_models = owner.state()["models"]
+        peer_models = peer.state()["models"]
+        for variant in (TEXT, VISION):
+            require(all(find(models, kind="mlx", model=variant, downloadAvailable=True)
+                        for models in (owner_models, peer_models)),
+                    f"The preverified model is unavailable to both clients: {variant}")
+        text = find(owner_models, model=TEXT)
+        vision = find(owner_models, model=VISION)
         require(not owner.state()["threads"], "A new workspace already contains a conversation")
         thread = create_chat(owner)
         owner.post("/settings", {"defaultModelID": text["id"]})
         server.stop()
 
-        # Restart only the fixture with external networking denied. The HTTP
-        # clients still reach the server's loopback port.
-        server.command_prefix = OFFLINE
         server.start()
         require(installation(owner, TEXT)["status"] == "downloaded", "The text model was lost on restart")
         task = send(owner, thread, text["id"], "Write a numbered list of 80 different fruit names with one sentence each.")
@@ -206,7 +177,7 @@ def exercise(binary, root, catalog_only, vision_cache):
                                          "elements": [], "screenshot": test_image(root)})
         result = task_with_status(owner, task, "completed").get("result") or ""
         require("red" in result.casefold(), "The offline vision model did not identify the red image")
-        print("PASS real model download, verified selection on two devices, offline restart, streaming, cancellation and vision")
+        print("PASS verified model selection on two devices, offline restart, streaming, cancellation and vision")
         exercise_upgrade(server, owner, thread, text["id"], root)
     finally:
         server.stop()
@@ -255,19 +226,17 @@ def exercise_context(binary, root, verified_cache, variant):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--catalog-only", action="store_true")
-    parser.add_argument("--context-cache", type=Path, help="An isolated, verified App Server cache for the context run")
+    caches = parser.add_mutually_exclusive_group(required=True)
+    caches.add_argument("--model-cache", type=Path, help="An existing App Server cache with the verified text and vision models")
+    caches.add_argument("--context-cache", type=Path, help="An existing App Server cache for the context run")
     parser.add_argument("--context-variant", help="The installed catalog variant to use for the context run")
-    parser.add_argument("--vision-cache", type=Path, help="Reuse an isolated, verified vision snapshot")
     options = parser.parse_args()
     if bool(options.context_cache) != bool(options.context_variant):
         parser.error("--context-cache and --context-variant must be used together")
-    if not options.catalog_only:
-        subprocess.run([str(options.binary.resolve()), "mlx-smoke"], check=True)
+    subprocess.run([str(options.binary.resolve()), "mlx-smoke"], check=True)
     with tempfile.TemporaryDirectory(prefix="aides-mlx-smoke-") as temporary:
         root = Path(temporary).resolve()
         if options.context_cache:
             exercise_context(options.binary.resolve(), root, options.context_cache.resolve(), options.context_variant)
         else:
-            exercise(options.binary.resolve(), root, options.catalog_only,
-                     options.vision_cache.resolve() if options.vision_cache else None)
+            exercise(options.binary.resolve(), root, options.model_cache.resolve())

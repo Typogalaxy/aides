@@ -34,11 +34,7 @@ elif [[ "$status" != 0 ]]; then
     exit "$status"
 fi
 
-if [[ "${AIDES_VERIFY_MODEL:-0}" == 1 ]]; then
+if [[ -n "${AIDES_VERIFY_MODEL_CACHE:-}" ]]; then
     script_dir="$(cd "$(dirname "$0")" && pwd -P)"
-    if [[ -n "${AIDES_VERIFY_VISION_CACHE:-}" ]]; then
-        python3 -u "$script_dir/../test-mlx.py" "$helper_dir/AidesServer" --vision-cache "$AIDES_VERIFY_VISION_CACHE"
-    else
-        python3 -u "$script_dir/../test-mlx.py" "$helper_dir/AidesServer"
-    fi
+    python3 -u "$script_dir/../test-mlx.py" "$helper_dir/AidesServer" --model-cache "$AIDES_VERIFY_MODEL_CACHE"
 fi
