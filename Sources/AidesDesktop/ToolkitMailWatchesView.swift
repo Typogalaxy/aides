@@ -122,7 +122,7 @@ private struct AddToolkitMailWatchSheet: View {
         } actions: {
             Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
             Button(L10n.text("Confirm and start watch")) { Task { await add() } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .disabled(query.trimmed.isEmpty)
         }
         .disabled(isWorking)

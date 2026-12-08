@@ -131,7 +131,7 @@ struct LocalModelCatalogModal: View {
                             retryCount += 1
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.desktopFlat)
                 } else if let page = nextPage {
                     ProgressView()
                         .controlSize(.small)
@@ -220,7 +220,7 @@ struct LocalModelCatalogModal: View {
                         if await library.download(variant, on: workspace) { dismiss() }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(library.isUpdating || workspace.isPreview || library.installations.contains {
                     $0.id == variant.id && ($0.status == .downloaded || $0.status == .downloading)

@@ -905,7 +905,7 @@ struct NewConversationSheet: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(title.trimmed.isEmpty || workspace.isWorking)
             }
@@ -969,7 +969,7 @@ private struct ReplyPreferenceSheet: View {
                         if await workspace.saveReplyPreference(preference.trimmed) { dismiss() }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(workspace.isWorking || preference == workspace.state.settings.preference)
             }

@@ -21,7 +21,7 @@ struct ComputerUseView: View {
             Section(L10n.text("Computer Use")) {
                 ComputerActionRow {
                     Button(L10n.text("Start task…")) { showsNewRun = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.desktopFlatProminent)
                         .disabled(relay.isUnavailable || relay.isSending)
                     Button(L10n.text("Direct controls…")) { showsDirectControls = true }
                 }
@@ -138,12 +138,12 @@ struct ComputerUseView: View {
                     rememberPermission = false
                     review = .permission(run)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .disabled(relay.isSending)
             }
             if run.deviceID == workspace.deviceID && run.status == .awaitingApproval, let action = run.pendingAction {
                 Button(L10n.text("Review action…")) { review = .action(run, action) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.desktopFlatProminent)
                 .disabled(relay.isSending)
             }
             if run.status == .queued || run.status == .running || run.status == .awaitingApproval {
@@ -247,7 +247,7 @@ struct ComputerUseView: View {
                 Button(L10n.text("Close")) { self.review = nil }.keyboardShortcut(.cancelAction)
                 Button(L10n.text("Decline"), role: .destructive) { decide(review, approved: false) }
                 Button(L10n.text("Allow")) { decide(review, approved: true) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.desktopFlatProminent)
             }
             .disabled(relay.isSending)
         }
@@ -417,7 +417,7 @@ struct NewComputerUseSheet: View {
             ComputerActionRow(alignment: .trailing) {
                 Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L10n.text("Request app access")) { submit() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.desktopFlatProminent)
                     .disabled(!canStart || workspace.computerRelay.isSending)
             }
         }

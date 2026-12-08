@@ -120,7 +120,7 @@ struct WorkersView: View {
         } label: {
             Label(L10n.text("Assign task"), systemImage: "plus")
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.desktopFlatProminent)
     }
 
     @ViewBuilder
@@ -516,7 +516,7 @@ struct NewTaskSheet: View {
                     }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.desktopFlatProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(title.trimmed.isEmpty || workspace.isWorking || !localInputIsValid || model == nil)
         }
@@ -595,7 +595,7 @@ struct NewScheduleSheet: View {
                     }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.desktopFlatProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(title.trimmed.isEmpty || TimeZone(identifier: timeZone.trimmed) == nil || workspace.isWorking ||
                       (kind == "reminder" && threadID == nil))

@@ -51,7 +51,7 @@ struct NewCodeProposalSheet: View {
                     }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.desktopFlatProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(title.trimmed.isEmpty || instruction.trimmed.isEmpty || !validPaths || selection == nil || workspace.isWorking)
         }
@@ -170,7 +170,7 @@ struct CodeProposalDetails: View {
                         .foregroundStyle(.green)
                 } else {
                     Button(L10n.text("Apply this file…")) { pathToApply = change.path }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.desktopFlatProminent)
                         .disabled(workspace.isWorking)
                 }
             }

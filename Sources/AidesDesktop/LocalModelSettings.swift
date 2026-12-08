@@ -163,7 +163,7 @@ struct LocalModelsSettings: View {
                 }
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.desktopFlat)
         .disabled(library.isUpdating || workspace.isPreview)
         .fixedSize()
     }
@@ -214,7 +214,7 @@ private struct MLXProfileControls: View {
                         )
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.desktopFlat)
                 .disabled(workspace.isWorking || selectedContext == model.contextLength)
             }
             .padding(.top, 8)

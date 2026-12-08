@@ -151,7 +151,7 @@ struct DeviceFilesView: View {
             HStack {
                 Button(L10n.text("Decline")) { Task { await relay.respondToMove(request.id, approved: false) } }
                 Button(L10n.lookup(request.operation.title)) { Task { await relay.respondToMove(request.id, approved: true) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.desktopFlatProminent)
             }
             .disabled(relay.isWorking)
         }
@@ -205,7 +205,7 @@ private struct ShareFolderSheet: View {
                     ) { dismiss() }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.desktopFlatProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(name.trimmed.isEmpty || relay.isWorking)
         }
@@ -271,7 +271,7 @@ private struct FileJobSheet: View {
                     if await relay.submit(request, invocationID: invocationID) { dismiss() }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.desktopFlatProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(!isValid || relay.isWorking)
         }

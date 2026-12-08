@@ -120,7 +120,7 @@ struct ServerDeviceSettingsView: View {
                     let connection = RemoteConnection(address: remoteAddress.trimmed, code: pairingCode.trimmed, name: deviceName.trimmed)
                     Task { await requestRemoteSwitch(connection) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .disabled(remoteAddress.trimmed.isEmpty || pairingCode.trimmed.isEmpty)
             }
         }

@@ -114,7 +114,7 @@ private struct AddToolkitGitHubWriteSheet: View {
         } actions: {
             Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
             Button(L10n.text("Save for review")) { Task { await prepare() } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .disabled(title.trimmed.isEmpty || (kind == .pullRequest && (head.trimmed.isEmpty || base.trimmed.isEmpty)))
         }
         .disabled(busy)
@@ -180,7 +180,7 @@ private struct ToolkitGitHubWriteReviewSheet: View {
             if entry.status == .awaitingConfirmation && entry.requestedByDeviceID == workspace.deviceID {
                 Button(L10n.text("Decline"), role: .destructive) { Task { await decide(approved: false) } }
                 Button(L10n.text("Confirm and submit")) { Task { await decide(approved: true) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.desktopFlatProminent)
             }
         }
         .disabled(busy)

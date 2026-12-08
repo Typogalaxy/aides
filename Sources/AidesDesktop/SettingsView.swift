@@ -47,7 +47,7 @@ struct SettingsOverlay: View {
             Button(action: onBack) {
                 Label(L10n.text("Back to app"), systemImage: "arrow.left")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.desktopFlat)
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("settings-back-to-app")
             .padding(.horizontal, 12)
@@ -328,7 +328,7 @@ struct MemoryEditor: View {
                     )) { dismiss() }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.desktopFlatProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(key.trimmed.isEmpty || value.trimmed.isEmpty || workspace.isWorking)
         }

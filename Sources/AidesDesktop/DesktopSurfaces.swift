@@ -34,6 +34,49 @@ enum DesktopSurface {
     }
 }
 
+struct DesktopButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.isEnabled) private var isEnabled
+
+    let prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let compact = controlSize == .mini || controlSize == .small
+        let accent: Color = configuration.role == .destructive ? .red : .accentColor
+        let fill: Color = prominent && isEnabled ? accent : .primary
+        let foreground: Color = if !isEnabled {
+            .secondary
+        } else if prominent {
+            configuration.role == .destructive ? .white : DesktopSurface.accentLabel(in: colorScheme)
+        } else {
+            configuration.role == .destructive ? .red : .primary
+        }
+
+        configuration.label
+            .foregroundStyle(foreground)
+            .padding(.horizontal, compact ? 8 : 11)
+            .frame(minHeight: compact ? 23 : 28)
+            .background(
+                fill.opacity(prominent && isEnabled ? 1 : (isEnabled ? 0.08 : 0.04)),
+                in: .rect(cornerRadius: 7)
+            )
+            .overlay {
+                if configuration.isPressed {
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(.primary.opacity(0.12))
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(.rect(cornerRadius: 7))
+    }
+}
+
+extension ButtonStyle where Self == DesktopButtonStyle {
+    static var desktopFlat: Self { .init(prominent: false) }
+    static var desktopFlatProminent: Self { .init(prominent: true) }
+}
+
 extension View {
     func desktopModalCard(in scheme: ColorScheme) -> some View {
         background(DesktopSurface.content(in: scheme), in: .rect(cornerRadius: 16))

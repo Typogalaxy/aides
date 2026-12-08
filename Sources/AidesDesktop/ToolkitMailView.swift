@@ -327,7 +327,7 @@ private struct ToolkitMailArchiveReviewSheet: View {
             if archive.status == .awaitingConfirmation && archive.requestedByDeviceID == workspace.deviceID {
                 Button(L10n.text("Decline"), role: .destructive) { Task { await decide(approved: false) } }
                 Button(L10n.text("Confirm and archive")) { Task { await decide(approved: true) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.desktopFlatProminent)
             }
         }
         .disabled(isWorking)
@@ -405,7 +405,7 @@ private struct ToolkitMailComposeSheet: View {
         } actions: {
             Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
             Button(L10n.text("Save for review")) { Task { await save() } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(addresses.isEmpty || subject.trimmed.isEmpty || message.trimmed.isEmpty || busy)
         }
@@ -463,7 +463,7 @@ private struct ToolkitMailReviewSheet: View {
             if draft.status == .awaitingConfirmation && draft.requestedByDeviceID == workspace.deviceID {
                 Button(L10n.text("Decline"), role: .destructive) { Task { await decide(approved: false) } }
                 Button(L10n.text("Confirm and send")) { Task { await decide(approved: true) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.desktopFlatProminent)
             }
         }
         .disabled(busy)

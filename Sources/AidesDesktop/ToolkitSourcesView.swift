@@ -140,7 +140,7 @@ private struct AddToolkitSourceSheet: View {
         } actions: {
             Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
             Button(L10n.text("Add source")) { Task { await add() } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || name.trimmed.isEmpty || URL(string: url.trimmed)?.scheme != "https")
         }

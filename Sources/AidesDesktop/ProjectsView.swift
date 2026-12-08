@@ -21,7 +21,7 @@ struct ProjectsView: View {
                 } label: {
                     Label(L10n.text("New project"), systemImage: "plus")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
             }
             .padding(DesktopSurface.pageInset)
             Divider()
@@ -177,7 +177,7 @@ private struct NewProjectSheet: View {
                     }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.desktopFlatProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(name.trimmed.isEmpty || workspace.isWorking)
         }

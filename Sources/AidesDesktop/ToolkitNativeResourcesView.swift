@@ -216,7 +216,7 @@ private struct ToolkitCalendarEventSheet: View {
         } actions: {
             Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
             Button(L10n.text("Review event")) { confirms = true }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .disabled(end <= start || title.trimmed.isEmpty || title.trimmed.count > 180)
         }
         .confirmationDialog(original == nil ? L10n.text("Add this event?") : L10n.text("Save changes to this event?"), isPresented: $confirms) {
@@ -425,7 +425,7 @@ private struct EditToolkitContactEmail: View {
         } actions: {
             Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
             Button(L10n.text("Review change")) { confirmation = true }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .disabled(!ready)
         }
         .disabled(saving)

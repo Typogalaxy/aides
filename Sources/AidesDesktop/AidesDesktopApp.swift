@@ -19,6 +19,8 @@ struct AidesDesktopApp: App {
     var body: some Scene {
         WindowGroup(CloudPreviewData.isPreview ? "Aides Preview" : "Aides") {
             WorkspaceView(workspace: workspace, updates: updates)
+                .buttonStyle(.desktopFlat)
+                .menuStyle(.borderlessButton)
                 .font(typography.uiFont(.body))
                 .environment(\.desktopTypography, typography)
                 .environment(\.locale, L10n.locale)

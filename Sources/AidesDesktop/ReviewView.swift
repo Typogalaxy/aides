@@ -54,7 +54,7 @@ struct NewReviewSheet: View {
                     }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.desktopFlatProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(title.trimmed.isEmpty || instruction.trimmed.isEmpty || modelIDs.count < 2 || workspace.isWorking)
         }
@@ -101,7 +101,7 @@ struct ReviewDetails: View {
                             }
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.desktopFlatProminent)
                     .disabled(clarification.trimmed.isEmpty || workspace.isWorking)
                 }
                 Button(L10n.text("Finish review")) { Task { await workspace.finishReview(review.id) } }
@@ -178,7 +178,7 @@ struct ApprovalDetails: View {
             HStack {
                 Button(L10n.text("Deny")) { Task { await workspace.approve(task.id, approved: false) } }
                 Button(L10n.text("Allow run")) { Task { await workspace.approve(task.id, approved: true) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.desktopFlatProminent)
             }
             .disabled(workspace.isWorking)
         }

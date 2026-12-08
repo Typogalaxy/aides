@@ -185,7 +185,7 @@ struct CloudProviderSettings: View {
                 Button(L10n.text("Enable")) {
                     Task { _ = await workspace.enableCloudConnection(connection.id) }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.desktopFlat)
                 .accessibilityIdentifier("cloud-enable-\(method.rawValue)")
             }
             Menu {
@@ -437,7 +437,7 @@ struct CloudProviderModal: View {
                 Button(dialog.replacing && method != .chatGPTSubscription ? L10n.text("Replace key") : method.addLabel) {
                     Task { await submit(method) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.desktopFlatProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(workspace.isWorking || (!dialog.replacing && isAdded(method)) || (method == .chatGPTSubscription
                     ? !workspace.canConnectChatGPTOnThisMac && !workspace.isPreview
@@ -497,7 +497,7 @@ struct ModelsSectionHeading: View {
             Button(action: add) {
                 Label(L10n.text("Add Models"), systemImage: "plus")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.desktopFlat)
             .accessibilityIdentifier(accessibilityID)
         }
     }
