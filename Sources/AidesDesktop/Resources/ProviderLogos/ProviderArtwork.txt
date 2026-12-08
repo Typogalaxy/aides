@@ -1,9 +1,12 @@
-Series artwork identifies supported model families in model settings.
-All names and artwork are the property of their respective owners.
+The app uses these marks to identify supported model families.
+All names and marks belong to their respective owners.
 
-OpenAI Blossom: OpenAI's original black PNG from https://openai.com/brand/
-DeepSeek: website icon from https://www.deepseek.com/favicon.ico (converted to PNG)
-Qwen: website icon from https://chat.qwen.ai/ (served by Alibaba Cloud)
+OpenAI Blossom: https://openai.com/brand/
+Grok mark: https://grok.com/ (the mark paths from the header logo)
+Claude mark: https://claude.com/icon.png
+Gemini mark: https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png
+DeepSeek mark: https://www.deepseek.com/favicon.ico
+Qwen mark: https://chat.qwen.ai/ (website icon served by Alibaba Cloud)
+MiniMax mark: https://www.minimax.io/assets/logo/minimax-horizontal-brand-black.webp (symbol from the header logo)
 
-Grok, Claude, Gemini, and MiniMax use typeset series initials when distributable
-official family artwork is unavailable.
+The PNGs are tightly cropped to their visible artwork and retain the marks' proportions.
