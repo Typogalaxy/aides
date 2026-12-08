@@ -541,9 +541,7 @@ private struct CloudSeriesLogo: View {
     let provider: CloudProvider
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6).fill(.white)
-            RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(0.09))
+        Group {
             if let image = Self.images[provider] {
                 Image(nsImage: image)
                     .resizable()
@@ -556,6 +554,7 @@ private struct CloudSeriesLogo: View {
             }
         }
         .frame(width: 29, height: 29)
+        .background(.white, in: .rect(cornerRadius: 6))
         .accessibilityHidden(true)
     }
 

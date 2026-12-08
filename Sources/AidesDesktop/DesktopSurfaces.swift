@@ -85,6 +85,7 @@ extension View {
                     .strokeBorder(.primary.opacity(0.10))
                     .allowsHitTesting(false)
             }
+            .compositingGroup()
             .shadow(color: .black.opacity(0.23), radius: 24, y: 9)
     }
 }
