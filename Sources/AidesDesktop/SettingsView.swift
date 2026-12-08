@@ -5,7 +5,6 @@ struct SettingsOverlay: View {
     let workspace: Workspace
     let updates: DesktopUpdates
     @Binding var pane: SettingsPane
-    @Binding var toolkitPane: ToolkitPane
     @Binding var cloudDialog: CloudProviderDialog?
     @Binding var showsLocalCatalog: Bool
     let localModels: LocalModelLibrary
@@ -92,9 +91,7 @@ struct SettingsOverlay: View {
         case .models:
             ModelSettingsView(workspace: workspace, cloudDialog: $cloudDialog,
                               showsLocalCatalog: $showsLocalCatalog, localModels: localModels)
-        case .memory: MemorySettingsView(workspace: workspace)
         case .devices: ServerDeviceSettingsView(workspace: workspace)
-        case .toolkit: ToolkitSettingsView(workspace: workspace, pane: $toolkitPane)
         case .appearance: AppearanceSettingsView()
         case .application: ApplicationSettingsView(updates: updates)
         }
@@ -103,9 +100,7 @@ struct SettingsOverlay: View {
 
 enum SettingsPane: String, CaseIterable {
     case models = "Models"
-    case memory = "Memory"
     case devices = "Server & Devices"
-    case toolkit = "Toolkit"
     case appearance = "Appearance"
     case application = "Application"
 
@@ -114,16 +109,14 @@ enum SettingsPane: String, CaseIterable {
     var icon: String {
         switch self {
         case .models: "cpu"
-        case .memory: "brain"
         case .devices: "desktopcomputer"
-        case .toolkit: "wrench.and.screwdriver"
         case .appearance: "paintbrush"
         case .application: "gearshape"
         }
     }
 
     var supportsPreview: Bool { self == .models || self == .appearance || self == .application }
-    var requiresConnection: Bool { self == .models || self == .memory || self == .toolkit }
+    var requiresConnection: Bool { self == .models }
 }
 
 private struct ModelSettingsView: View {
@@ -143,8 +136,8 @@ private struct ModelSettingsView: View {
         Form {
             CloudProviderSettings(workspace: workspace, dialog: $cloudDialog)
             LocalModelsSettings(workspace: workspace, library: localModels) { showsLocalCatalog = true }
-            Section(L10n.text("Background settings")) {
-                Picker(L10n.text("Local automation model"), selection: $selection) {
+            Section(L10n.text("Chat settings")) {
+                Picker(L10n.text("Default local chat model"), selection: $selection) {
                     if loadedModelID == nil { Text(L10n.text("Choose a local model")).tag(UUID?.none) }
                     unavailableModelOption(for: selection, among: runnableLocalModels)
                     ForEach(runnableLocalModels) { model in
@@ -158,7 +151,7 @@ private struct ModelSettingsView: View {
                         Text(model.name).tag(Optional(model.id))
                     }
                 }
-                .help(L10n.text("Review cloud requests and proposed file changes using a local model."))
+                .help(L10n.text("Review chat requests before sending them to a cloud model."))
                 TextField(L10n.text("Global reply preference"), text: $preference, axis: .vertical)
                     .lineLimit(3...6)
                 Button(L10n.text("Save settings")) {
@@ -207,140 +200,6 @@ private struct ModelSettingsView: View {
                 Text(L10n.text("\(model.name) · Needs an MLX model")).tag(Optional(id))
             } else {
                 Text(L10n.text("Needs an MLX model")).tag(Optional(id))
-            }
-        }
-    }
-}
-
-private struct MemorySettingsView: View {
-    let workspace: Workspace
-
-    @ViewState private var editor: MemoryEditorEntry?
-    @ViewState private var deleting: MemoryRecord?
-
-    var body: some View {
-        Form {
-            Section(L10n.text("Saved memory")) {
-                SettingsActions {
-                    Button(L10n.text("Add memory…")) { editor = MemoryEditorEntry(record: nil) }
-                    Button(L10n.text("Refresh")) { Task { await workspace.refreshMemories() } }
-                }
-                if workspace.memories.isEmpty {
-                    Text(L10n.text("No saved memory.")).foregroundStyle(.secondary)
-                }
-                ForEach(workspace.memories) { record in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(record.key).desktopUIFont(.body, weight: .medium)
-                        SettingsActions {
-                            Button(L10n.text("Edit")) { editor = MemoryEditorEntry(record: record) }
-                            Button(L10n.text("Delete"), role: .destructive) { deleting = record }
-                        }
-                        Text(record.value).textSelection(.enabled)
-                        Text(record.source).desktopUIFont(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
-                        let date = record.updatedAt.formatted(.dateTime.year().month(.abbreviated).day().locale(L10n.locale))
-                        Text("\(scopeName(record.scope)) · \(record.sensitivity == .localOnly ? L10n.text("Local only") : L10n.text("Cloud eligible")) · \(date)")
-                            .desktopUIFont(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 3)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .task { await workspace.refreshMemories() }
-        .disabled(workspace.isWorking)
-        .sheet(item: $editor) { entry in
-            MemoryEditor(workspace: workspace, existing: entry.record)
-        }
-        .confirmationDialog(L10n.text("Delete this memory?"), isPresented: Binding(
-            get: { deleting != nil },
-            set: { if !$0 { deleting = nil } }
-        ), presenting: deleting) { record in
-            Button(L10n.text("Delete"), role: .destructive) { Task { await workspace.deleteMemory(record.id) } }
-        } message: { record in
-            Text(record.key)
-        }
-    }
-
-    private func scopeName(_ scope: String) -> String {
-        if scope == "global" { return L10n.text("Global") }
-        let components = scope.split(separator: ":", maxSplits: 1)
-        guard components.count == 2, let id = UUID(uuidString: String(components[1])) else { return scope }
-        if components[0] == "project" {
-            return workspace.state.projects.first { $0.id == id }?.name ?? L10n.text("Project")
-        }
-        return workspace.state.threads.first { $0.id == id }?.title ?? L10n.text("Area")
-    }
-}
-
-private struct MemoryEditorEntry: Identifiable {
-    let id = UUID()
-    let record: MemoryRecord?
-}
-
-struct MemoryEditor: View {
-    let workspace: Workspace
-    var existing: MemoryRecord? = nil
-    var sourceMessage: Message? = nil
-    var suggestedScope = "global"
-
-    @Environment(\.dismiss) private var dismiss
-    @ViewState private var key = ""
-    @ViewState private var value = ""
-    @ViewState private var scope = "global"
-    @ViewState private var sensitivity = "localOnly"
-
-    var body: some View {
-        SettingsFormSheet(title: existing == nil ? L10n.text("Add memory") : L10n.text("Edit memory"), idealWidth: 470) {
-            SettingsField(L10n.text("Name")) {
-                TextField("", text: $key).disabled(existing != nil)
-            }
-            SettingsField(L10n.text("Value")) {
-                TextField("", text: $value, axis: .vertical).lineLimit(3...7)
-            }
-            SettingsField(L10n.text("Scope")) {
-                Picker("", selection: $scope) {
-                    Text(L10n.text("Global")).tag("global")
-                    ForEach(workspace.state.projects) { project in
-                        Text(project.name).tag("project:\(project.id.uuidString.lowercased())")
-                    }
-                    ForEach(workspace.state.threads.filter { $0.role == .area }) { area in
-                        Text(area.title).tag("area:\(area.id.uuidString.lowercased())")
-                    }
-                }
-                .labelsHidden()
-                .disabled(existing != nil)
-            }
-            SettingsField(L10n.text("Sharing")) {
-                Picker("", selection: $sensitivity) {
-                    Text(L10n.text("Local only")).tag("localOnly")
-                    Text(L10n.text("Eligible for approved cloud use")).tag("cloudAllowed")
-                }
-                .labelsHidden()
-            }
-        } actions: {
-            Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-            Button(L10n.text("Save memory")) {
-                Task {
-                    if await workspace.saveMemory(MemoryRequest(
-                        key: key.trimmed, value: value.trimmed, scope: scope, sensitivity: sensitivity,
-                        sourceMessageID: sourceMessage?.id
-                    )) { dismiss() }
-                }
-            }
-            .buttonStyle(.desktopFlatProminent)
-            .keyboardShortcut(.defaultAction)
-            .disabled(key.trimmed.isEmpty || value.trimmed.isEmpty || workspace.isWorking)
-        }
-        .onAppear {
-            if let existing {
-                key = existing.key
-                value = existing.value
-                scope = existing.scope
-                sensitivity = existing.sensitivity.rawValue
-            } else {
-                value = sourceMessage?.text ?? ""
-                scope = suggestedScope
             }
         }
     }
@@ -407,52 +266,5 @@ private struct ApplicationSettingsView: View {
             }
         }
         .formStyle(.grouped)
-    }
-}
-
-struct ActivityView: View {
-    let state: AppState
-
-    var body: some View {
-        let workerRuns = state.workerRuns
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                PageHeading(L10n.text("Activity"), description: L10n.text("Usage recorded by the server."))
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 177), spacing: 12)], spacing: 12) {
-                    metric(L10n.text("Requests"), value: state.metrics.requests.formatted(), icon: "arrow.left.arrow.right")
-                    metric(L10n.text("Input tokens"), value: state.metrics.inputTokens.formatted(), icon: "text.word.spacing")
-                    metric(L10n.text("Output tokens"), value: state.metrics.outputTokens.formatted(), icon: "text.alignleft")
-                    metric(L10n.text("Storage"), value: bytes(state.metrics.storageBytes), icon: "internaldrive")
-                    metric(L10n.text("Network"), value: bytes(state.metrics.networkBytes), icon: "network")
-                    metric(L10n.text("Server memory"), value: bytes(state.metrics.processMemoryBytes), icon: "memorychip")
-                }
-                Divider()
-                Text(L10n.text("Worker runs")).desktopUIFont(.headline)
-                LabeledContent(L10n.text("Active"), value: workerRuns.filter { !$0.isFinished }.count.formatted())
-                LabeledContent(L10n.text("Completed"), value: workerRuns.filter { $0.status == .completed }.count.formatted())
-                LabeledContent(L10n.text("Failed"), value: workerRuns.filter { $0.status == .failed }.count.formatted())
-                if state.chatGPTAccount != nil {
-                    Link(L10n.text("Manage ChatGPT plan usage"), destination: ChatGPTLinks.usage)
-                        .desktopUIFont(.callout)
-                }
-            }
-            .padding(24)
-            .frame(maxWidth: 880, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func metric(_ name: String, value: String, icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label(name, systemImage: icon).desktopUIFont(.callout).foregroundStyle(.secondary)
-            Text(value).desktopUIFont(.title2, weight: .semibold, monospacedDigit: true)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.28), in: .rect(cornerRadius: 10))
-    }
-
-    private func bytes(_ amount: Int) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(amount), countStyle: .file)
     }
 }

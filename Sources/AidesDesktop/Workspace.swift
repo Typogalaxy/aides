@@ -5,12 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class Workspace {
-    let fileRelay = DeviceFileRelay()
-    let computerRelay = ComputerUseRelay()
-    let appshots = ComputerAppshotCapture()
-    let toolkitNotifications = ToolkitDesktopNotifications()
     var state = AppState()
-    var memories: [MemoryRecord] = []
     private(set) var address = ServerEndpoint.localAddress
     let deviceName = Host.current().localizedName ?? "Mac"
     var newInvite: String?
@@ -211,7 +206,6 @@ final class Workspace {
 
     private func clearClientWorkspace(at oldAddress: String) throws {
         disconnect()
-        toolkitNotifications.clearWorkspace()
         workspaceResetRevision += 1
         try WorkspaceClientData.clear(for: ServerEndpoint(oldAddress))
     }
@@ -338,10 +332,7 @@ final class Workspace {
         replyTask?.cancel()
         chatGPTStatusTask?.cancel()
         activeReplyPreview = nil
-        toolkitNotifications.stop()
-        appshots.stop()
         state = initial
-        memories = []
         client = service
         deviceID = credential.deviceID
         address = endpoint.url.absoluteString
@@ -349,18 +340,12 @@ final class Workspace {
         connectionError = nil
         startEvents(using: service)
         startReplyPreviews(using: service)
-        fileRelay.start(service)
-        computerRelay.start(service)
     }
 
     private func disconnect() {
         chatGPTStatusTask?.cancel()
         chatGPTStatusTask = nil
         cloudError = nil
-        fileRelay.stop()
-        computerRelay.stop()
-        appshots.stop()
-        toolkitNotifications.stop()
         eventTask?.cancel()
         eventTask = nil
         client = nil
@@ -369,7 +354,6 @@ final class Workspace {
         activeReplyPreview = nil
         deviceID = nil
         state = AppState()
-        memories = []
         newInvite = nil
         isConnected = false
         connectionError = nil
@@ -448,7 +432,6 @@ final class Workspace {
 
     private func apply(_ newState: AppState) {
         guard newState.revision >= state.revision else { return }
-        toolkitNotifications.receive(newState, after: state)
         if let id = activeReplyPreview?.id,
            let task = newState.tasks.first(where: { $0.id == id }),
            task.status != .running && task.status != .queued {
@@ -596,12 +579,12 @@ final class Workspace {
         }
     }
 
-    func createConversation(_ title: String, role: String, projectID: UUID?) async -> UUID? {
+    func createConversation(_ title: String) async -> UUID? {
         var created: UUID?
         await perform {
             let known = Set(state.threads.map(\.id))
-            try await update(["threads"], ThreadRequest(title: title, role: role, projectID: projectID))
-            created = state.threads.last { $0.title == title && $0.role.rawValue == role && !known.contains($0.id) }?.id
+            try await update(["threads"], ThreadRequest(title: title))
+            created = state.threads.last { $0.title == title && !known.contains($0.id) }?.id
         }
         return created
     }
@@ -614,8 +597,7 @@ final class Workspace {
 
     func send(
         _ message: String, in conversationID: UUID, modelID: UUID, approveCloud: Bool,
-        toolkitResourceID: UUID? = nil, toolkitMailAccountID: String? = nil,
-        computerObservation: ComputerObservation? = nil, attachments: [ChatFileAttachment] = []
+        attachments: [ChatFileAttachment] = []
     ) async -> Bool {
         var sent = false
         await perform {
@@ -623,8 +605,7 @@ final class Workspace {
                 ["threads", conversationID.uuidString, attachments.isEmpty ? "messages" : "attachment-messages"],
                 MessageRequest(
                     text: message, modelID: modelID, approveCloud: approveCloud,
-                    toolkitResourceID: toolkitResourceID, toolkitMailAccountID: toolkitMailAccountID,
-                    computerObservation: computerObservation, attachments: attachments.isEmpty ? nil : attachments
+                    attachments: attachments.isEmpty ? nil : attachments
                 )
             )
             sent = true
@@ -641,138 +622,13 @@ final class Workspace {
         return archived
     }
 
-    func createProject(_ name: String, directory: String?) async -> UUID? {
-        var created: UUID?
-        await perform {
-            let known = Set(state.projects.map(\.id))
-            try await update(["projects"], ProjectRequest(name: name, directory: directory))
-            created = state.projects.last { $0.name == name && !known.contains($0.id) }?.id
-        }
-        return created
-    }
-
-    func createTask(_ request: TaskRequest) async -> UUID? {
-        var created: UUID?
-        await perform {
-            let known = Set(state.tasks.map(\.id))
-            try await update(["tasks"], request)
-            created = state.tasks.last { $0.title == request.title && !known.contains($0.id) }?.id
-        }
-        return created
-    }
-
-    func setProjectWatching(_ id: UUID, enabled: Bool) async {
-        await perform { try await update(["projects", id.uuidString, "watch"], ProjectWatchRequest(enabled: enabled)) }
-    }
-
-    func createCodeProposal(_ request: CodeProposalRequest) async -> UUID? {
-        var created: UUID?
-        await perform {
-            let known = Set(state.tasks.map(\.id))
-            try await update(["code-proposals"], request)
-            created = state.tasks.last { $0.kind == .codeProposal && $0.title == request.title && !known.contains($0.id) }?.id
-        }
-        return created
-    }
-
-    func codeProposal(_ id: UUID) async throws -> CodeProposalDetail {
-        try await authenticated().get(["code-proposals", id.uuidString])
-    }
-
-    func applyCodeProposal(_ id: UUID, path: String) async -> Bool {
-        var applied = false
-        await perform {
-            try await update(["code-proposals", id.uuidString, "apply"], ApplyCodeProposalRequest(path: path))
-            applied = true
-        }
-        return applied
-    }
-
-    func createReview(_ request: ReviewRequest) async -> UUID? {
-        var created: UUID?
-        await perform {
-            let known = Set(state.tasks.map(\.id))
-            try await update(["reviews"], request)
-            created = state.tasks.last { $0.kind == .review && $0.title == request.title && !known.contains($0.id) }?.id
-        }
-        return created
-    }
-
-    func clarifyReview(_ id: UUID, clarification: String) async -> Bool {
-        var sent = false
-        await perform {
-            try await update(["reviews", id.uuidString, "clarify"], ReviewClarification(clarification: clarification))
-            sent = true
-        }
-        return sent
-    }
-
-    func finishReview(_ id: UUID) async {
-        await perform { try await update(["reviews", id.uuidString, "finish"], EmptyRequest()) }
-    }
-
-    func createSchedule(_ request: ScheduleRequest) async -> Bool {
-        var created = false
-        await perform {
-            try await update(["schedules"], request)
-            created = true
-        }
-        return created
-    }
-
-    func confirmSchedule(suggestedBy messageID: UUID) async {
-        await perform {
-            try await update(["schedules", "suggestions", messageID.uuidString, "accept"], EmptyRequest())
-        }
-    }
-
-    func confirmToolkit(suggestedBy messageID: UUID) async -> ToolkitInvocation? {
-        var invocation: ToolkitInvocation?
-        await perform {
-            invocation = try await toolkitPost(["suggestions", messageID.uuidString, "accept"], body: EmptyRequest())
-            await fileRelay.refresh()
-        }
-        return invocation
-    }
-
-    func prepareToolkitMail(suggestedBy id: UUID) async -> ToolkitMailDraft? {
-        var draft: ToolkitMailDraft?
-        await perform {
-            draft = try await toolkitPost(["mail", "suggestions", id.uuidString, "prepare"], body: EmptyRequest())
-        }
-        return draft
-    }
-
-    func toolkitGet<Response: Decodable & Sendable>(_ path: [String]) async throws -> Response {
-        try await authenticated().get(["toolkit"] + path)
-    }
-
-    func toolkitDelete<Response: Decodable & Sendable>(_ path: [String]) async throws -> Response {
-        try await authenticated().delete(["toolkit"] + path)
-    }
-
-    func toolkitDeviceName(_ id: UUID) -> String {
-        if id == deviceID { return L10n.text("This Mac") }
-        return state.devices.first { $0.id == id }?.name ?? L10n.text("Paired Mac")
-    }
-
-    func toolkitPost<Body: Encodable & Sendable, Response: Decodable & Sendable>(
-        _ path: [String], body: Body
-    ) async throws -> Response {
-        try await authenticated().post(["toolkit"] + path, body: body)
-    }
-
-    func setSchedulePaused(_ id: UUID, paused: Bool) async {
-        await perform { try await update(["schedules", id.uuidString, "pause"], PauseRequest(paused: paused)) }
-    }
-
     func resume(_ id: UUID) async {
         await perform { try await update(["tasks", id.uuidString, "resume"], EmptyRequest()) }
     }
 
-    func rebindLegacyModel(section: String, id: UUID, modelID: UUID) async {
+    func rebindReplyModel(_ id: UUID, to modelID: UUID) async {
         await perform {
-            try await update([section, id.uuidString, "model"], ChatModelSelection(modelID: modelID))
+            try await update(["tasks", id.uuidString, "model"], ChatModelSelection(modelID: modelID))
         }
     }
 
@@ -789,10 +645,6 @@ final class Workspace {
 
     func cancel(_ taskID: UUID) async {
         await perform { try await update(["tasks", taskID.uuidString, "cancel"], EmptyRequest()) }
-    }
-
-    func approve(_ taskID: UUID, approved: Bool) async {
-        await perform { try await update(["tasks", taskID.uuidString, "approve"], ApprovalRequest(approved: approved)) }
     }
 
     func saveSettings(modelID: UUID?, preference: String, reviewModelID: UUID?, clearReviewModel: Bool) async {
@@ -835,29 +687,13 @@ final class Workspace {
         }
     }
 
-    func refreshMemories() async {
-        await perform { memories = try await authenticated().get(["memory"]) }
-    }
-
-    func saveMemory(_ request: MemoryRequest) async -> Bool {
-        var saved = false
-        await perform {
-            memories = try await authenticated().post(["memory"], body: request)
-            saved = true
-        }
-        return saved
-    }
-
-    func deleteMemory(_ id: UUID) async {
-        await perform { memories = try await authenticated().delete(["memory", id.uuidString]) }
-    }
 }
 
 private struct EmptyRequest: Encodable {}
 private struct HealthResponse: Decodable & Sendable { let status: String }
 private struct PairRequest: Encodable { let code: String; let name: String }
 private struct InviteResponse: Decodable & Sendable { let code: String }
-private struct ThreadRequest: Encodable { let title: String; let role: String; let projectID: UUID? }
+private struct ThreadRequest: Encodable { let title: String; let role = "task" }
 private struct ArchiveRequest: Encodable { let report: String }
 private struct ChatGPTAction: Encodable {}
 private struct ChatGPTSignIn: Decodable { let url: URL }
@@ -868,16 +704,8 @@ private struct MessageRequest: Encodable {
     let text: String
     let modelID: UUID
     let approveCloud: Bool
-    let toolkitResourceID: UUID?
-    let toolkitMailAccountID: String?
-    let computerObservation: ComputerObservation?
     let attachments: [ChatFileAttachment]?
 }
-private struct ApplyCodeProposalRequest: Encodable { let path: String }
-private struct ProjectWatchRequest: Encodable { let enabled: Bool }
-private struct ProjectRequest: Encodable { let name: String; let directory: String? }
-private struct PauseRequest: Encodable { let paused: Bool }
-private struct ApprovalRequest: Encodable { let approved: Bool }
 private struct ReplyPreferenceRequest: Encodable { let preference: String }
 
 private struct SettingsRequest: Encodable {
@@ -887,59 +715,10 @@ private struct SettingsRequest: Encodable {
     let clearReviewModel: Bool
 }
 
-struct TaskRequest: Encodable {
-    let title: String
-    let instruction: String?
-    let threadID: UUID?
-    let projectID: UUID?
-    let modelID: UUID?
-    let scheduledAt: Date?
-    let sharedMemoryIDs: [UUID]?
-    var toolkitResourceID: UUID? = nil
-    var toolkitInvocationID: UUID? = nil
-    var toolkitLocalSelection: ToolkitWorkerSelection? = nil
-    var toolkitMailAccountID: String? = nil
-}
-
-struct ToolkitWorkerSelection: Encodable {
-    let action: String
-    let query: String?
-    let path: String?
-}
-
-struct ReviewRequest: Encodable {
-    let title: String
-    let instruction: String
-    let modelIDs: [UUID]
-    let threadID: UUID?
-    let projectID: UUID?
-}
-
-private struct ReviewClarification: Encodable { let clarification: String }
-
-struct ScheduleRequest: Encodable {
-    let title: String
-    let threadID: UUID?
-    let projectID: UUID?
-    let modelID: UUID?
-    let kind: String
-    let repeatRule: String
-    let timeZone: String
-    let firstRun: Date
-}
-
 private struct LocalModelProfileForm: Encodable {
     let id: UUID
     let contextLength: Int?
     let useDefaultContext: Bool
-}
-
-struct MemoryRequest: Encodable {
-    let key: String
-    let value: String
-    let scope: String
-    let sensitivity: String
-    let sourceMessageID: UUID?
 }
 
 enum LocalService {

@@ -35,15 +35,6 @@ struct AidesDesktopApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1230, height: 800)
         .commands {
-            CommandMenu(L10n.text("Computer Use")) {
-                Button(L10n.text("Pause Desktop Task")) {
-                    if let run = workspace.computerRelay.activeLocalRun {
-                        Task { await workspace.computerRelay.control(run, .pause) }
-                    }
-                }
-                .keyboardShortcut(".", modifiers: [.command, .shift])
-                .disabled(workspace.computerRelay.activeLocalRun == nil)
-            }
             CommandGroup(after: .appInfo) {
                 if !workspace.isPreview && updates.isAvailable {
                     Button(L10n.text("Check for Updates…")) { updates.check() }

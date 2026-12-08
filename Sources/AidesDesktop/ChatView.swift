@@ -7,8 +7,6 @@ struct ChatView: View {
     let conversation: Conversation
     @Binding var draft: String
     @Binding var draftAttachments: [ChatFileAttachment]
-    let showWorker: (UUID) -> Void
-    let showComputerUse: () -> Void
 
     @Environment(\.desktopTypography) private var typography
 
@@ -16,37 +14,10 @@ struct ChatView: View {
 
     @ViewState private var showsFilesMenu = false
     @ViewState private var isPickingFiles = false
-    @ViewState private var showsTask = false
-    @ViewState private var showsComputerUse = false
-    @ViewState private var showsAppshot = false
-    @ViewState private var proposalProject: Project?
-    @ViewState private var showsReview = false
     @ViewState private var showsArchive = false
     @ViewState private var showsPreference = false
-    @ViewState private var showsMemory = false
-    @ViewState private var sourceMessage: Message?
-    @ViewState private var toolkitResourceID: UUID?
-    @ViewState private var toolkitMailAccountID: String?
     @ViewState private var followsLatestReply = true
     @ViewState private var isScrollingManually = false
-
-    private var memoryScope: String {
-        if let projectID = conversation.projectID { return "project:\(projectID.uuidString.lowercased())" }
-        if conversation.role == .area { return "area:\(conversation.id.uuidString.lowercased())" }
-        return "global"
-    }
-
-    private var workerRuns: [WorkItem] {
-        workspace.state.workerRuns.filter { $0.threadID == conversation.id }
-    }
-
-    private var reviews: [WorkItem] {
-        workspace.state.tasks.filter { $0.threadID == conversation.id && $0.kind == .review }
-    }
-
-    private var desktopTasks: [ComputerRun] {
-        workspace.computerRelay.runs.filter { $0.threadID == conversation.id && !$0.status.isTerminal }
-    }
 
     private var availableModels: [ModelProfile] {
         workspace.state.conversationModels
@@ -56,12 +27,15 @@ struct ChatView: View {
         availableModels.first { $0.id == conversation.modelID }
     }
 
+    private var pendingReply: WorkItem? {
+        workspace.state.tasks.first {
+            $0.threadID == conversation.id && $0.kind == .conversation && [.queued, .running].contains($0.status)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                conversationHeader(compact: false)
-                conversationHeader(compact: true)
-            }
+            conversationHeader
             .padding(.horizontal, 20)
             .padding(.vertical, 13)
             Divider()
@@ -94,96 +68,26 @@ struct ChatView: View {
                 composerArea
             }
         }
-        .onChange(of: conversation.id) { _, _ in
-            toolkitResourceID = nil
-            toolkitMailAccountID = nil
-        }
-        .onChange(of: conversation.modelID) { _, _ in
-            if selectedModel?.kind.isLocal != true {
-                toolkitResourceID = nil
-                toolkitMailAccountID = nil
-            }
-        }
-        .sheet(isPresented: $showsTask) {
-            NewTaskSheet(workspace: workspace, threadID: conversation.id, projectID: conversation.projectID,
-                         inheritedModelID: selectedModel?.id) {
-                showWorker($0)
-            }
-        }
-        .sheet(isPresented: $showsAppshot) {
-            if let appshot = workspace.appshots.draft {
-                ComputerAppshotPreview(appshot: appshot)
-            }
-        }
-        .sheet(isPresented: $showsComputerUse) {
-            NewComputerUseSheet(workspace: workspace, instruction: draft, threadID: conversation.id)
-        }
-        .sheet(item: $proposalProject) { project in
-            NewCodeProposalSheet(workspace: workspace, project: project, threadID: conversation.id,
-                                 inheritedModelID: selectedModel?.id, onCreated: showWorker)
-        }
-        .sheet(isPresented: $showsReview) {
-            NewReviewSheet(workspace: workspace, threadID: conversation.id, projectID: conversation.projectID) {
-                showWorker($0)
-            }
-        }
         .sheet(isPresented: $showsArchive) {
             ArchiveConversationSheet(workspace: workspace, conversation: conversation)
-        }
-        .sheet(isPresented: $showsMemory) {
-            MemoryEditor(workspace: workspace, sourceMessage: sourceMessage, suggestedScope: memoryScope)
         }
         .sheet(isPresented: $showsPreference) {
             ReplyPreferenceSheet(workspace: workspace)
         }
     }
 
-    private func conversationHeader(compact: Bool) -> some View {
-        let role: ConversationRole = conversation.role == .secretary ? .task : conversation.role
-        return HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(chatTitle(conversation))
-                    .desktopUIFont(.headline)
-                    .lineLimit(1)
-                    .help(chatTitle(conversation))
-                Text(L10n.lookup(role.rawValue.capitalized))
-                    .desktopUIFont(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .layoutPriority(1)
+    private var conversationHeader: some View {
+        HStack(spacing: 12) {
+            Text(chatTitle(conversation))
+                .desktopUIFont(.headline)
+                .lineLimit(1)
+                .help(chatTitle(conversation))
             Spacer(minLength: 4)
-            if !compact { conversationActions(inMenu: false) }
             Menu {
-                if compact, conversation.archivedAt == nil {
-                    conversationActions(inMenu: true)
-                    Divider()
-                }
-                if !workerRuns.isEmpty {
-                    Menu(L10n.text("Conversation workers")) {
-                        ForEach(workerRuns.reversed()) { task in
-                            Button(workerTitle(task)) { showWorker(task.id) }
-                        }
-                    }
-                }
-                if !reviews.isEmpty {
-                    Menu(L10n.text("Conversation reviews")) {
-                        ForEach(reviews.reversed()) { review in
-                            Button(review.title) { showWorker(review.id) }
-                        }
-                    }
-                }
-                if !desktopTasks.isEmpty {
-                    Button(L10n.text("View Computer Use runs")) { showComputerUse() }
-                }
-                Button(L10n.text("Remember a note…")) {
-                    sourceMessage = nil
-                    showsMemory = true
+                if conversation.archivedAt == nil {
+                    Button(L10n.text("Archive conversation")) { showsArchive = true }
                 }
                 Button(L10n.text("Reply preferences…")) { showsPreference = true }
-                if conversation.archivedAt == nil {
-                    Button(L10n.text("Computer Use…")) { showsComputerUse = true }
-                        .disabled(workspace.computerRelay.isUnavailable)
-                }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -193,44 +97,13 @@ struct ChatView: View {
         }
     }
 
-    @ViewBuilder
-    private func conversationActions(inMenu: Bool) -> some View {
-        if conversation.archivedAt == nil {
-            if let id = conversation.projectID,
-               let project = workspace.state.projects.first(where: { $0.id == id }), project.directory != nil {
-                Button(L10n.text("Propose code…")) { proposalProject = project }
-                    .disabled(workspace.state.workerModels.isEmpty)
-            }
-            Button(L10n.text("Review task…")) { showsReview = true }
-                .disabled(workspace.state.workerModels.count < 2)
-            Button {
-                showsTask = true
-            } label: {
-                Label(L10n.text("Assign task"), systemImage: "arrow.turn.down.right")
-            }
-            Button {
-                showsArchive = true
-            } label: {
-                if inMenu {
-                    Label(L10n.text("Archive conversation"), systemImage: "archivebox")
-                } else {
-                    Image(systemName: "archivebox")
-                }
-            }
-            .help(L10n.text("Archive conversation"))
-            .accessibilityLabel(L10n.text("Archive conversation"))
-        }
-    }
-
     private var timeline: some View {
         let preview = workspace.replyPreview(for: conversation.id)
         let hasPreview = preview.map { draft in
             conversation.messages.contains { $0.id == draft.originMessageID } &&
                 !conversation.messages.contains { $0.id == draft.id }
         } ?? false
-        let isWaiting = preview == nil && workspace.state.tasks.contains {
-            $0.threadID == conversation.id && $0.kind == .conversation && [.queued, .running].contains($0.status)
-        }
+        let isWaiting = preview == nil && pendingReply != nil
         let lastReply = workspace.state.tasks.last { $0.threadID == conversation.id && $0.kind == .conversation }
         var messages = conversation.messages
         if hasPreview, let preview {
@@ -242,7 +115,7 @@ struct ChatView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     LazyVStack(alignment: .leading, spacing: 44) {
                         ForEach(messages) { message in
-                            messageRow(message, isPreview: hasPreview && message.id == preview?.id)
+                            ChatMessageView(message: message, isPreview: hasPreview && message.id == preview?.id)
                         }
                         if isWaiting {
                             ThinkingIndicator()
@@ -287,37 +160,6 @@ struct ChatView: View {
         geometry.contentSize.height - geometry.visibleRect.maxY < 44
     }
 
-    private func messageRow(_ message: Message, isPreview: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ChatMessageView(message: message, isPreview: isPreview)
-            if let suggestion = message.scheduleSuggestion {
-                ScheduleSuggestionView(
-                    workspace: workspace, conversation: conversation, message: message, suggestion: suggestion
-                )
-            }
-            if let suggestion = message.toolkitSuggestion {
-                ToolkitSuggestionView(
-                    workspace: workspace, requestID: message.id, suggestion: suggestion,
-                    unavailable: conversation.archivedAt != nil
-                )
-            }
-            if let suggestion = message.toolkitMailSuggestion {
-                ToolkitMailSuggestionView(
-                    workspace: workspace, requestID: message.id, suggestion: suggestion,
-                    unavailable: conversation.archivedAt != nil
-                )
-            }
-        }
-        .contextMenu {
-            if message.isUser {
-                Button(L10n.text("Remember this message…")) {
-                    sourceMessage = message
-                    showsMemory = true
-                }
-            }
-        }
-    }
-
     private var composerArea: some View {
         VStack(spacing: 0) {
             if conversation.modelID != nil && selectedModel == nil {
@@ -338,33 +180,8 @@ struct ChatView: View {
 
     private var composer: some View {
         ChatComposerCard {
-            if let appshot = workspace.appshots.draft {
-                HStack {
-                    Button { showsAppshot = true } label: {
-                        Label(L10n.text("Review current window"), systemImage: "macwindow")
-                    }
-                    Text(L10n.text("Local model only")).desktopUIFont(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(L10n.text("Remove")) { workspace.appshots.remove(appshot.id) }
-                }
-            }
-            if let error = workspace.appshots.error {
-                Text(L10n.error(error)).desktopUIFont(.caption).foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
-            }
             if !draftAttachments.isEmpty {
                 draftAttachmentList
-                if workspace.appshots.draft != nil {
-                    Text(L10n.text("Remove the window attachment or the selected files before sending."))
-                        .desktopUIFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            if workspace.appshots.draft != nil && selectedModel?.acceptsLocalImages != true {
-                Text(L10n.text("Choose a local model with image input to send a window."))
-                    .desktopUIFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !draftAttachments.isEmpty && selectedModel?.supportsLocalFiles != true {
                 Text(L10n.text("Choose an available local model to send files or folders."))
@@ -379,23 +196,12 @@ struct ChatView: View {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     attachmentMenu
-                    composerSelections
                     Spacer(minLength: 8)
                     modelPicker(compact: false)
                     sendButton
                 }
                 HStack {
                     attachmentMenu
-                    if showsComposerSelections {
-                        Menu {
-                            composerSelections
-                        } label: {
-                            Label(L10n.text("Message options"), systemImage: "slider.horizontal.3")
-                                .labelStyle(.iconOnly)
-                        }
-                        .help(L10n.text("Message options"))
-                        .accessibilityLabel(L10n.text("Message options"))
-                    }
                     Spacer(minLength: 8)
                     modelPicker(compact: true)
                     sendButton
@@ -407,34 +213,6 @@ struct ChatView: View {
                     Link(L10n.text("Manage usage"), destination: ChatGPTLinks.usage)
                 }
                 .desktopUIFont(.caption)
-            }
-        }
-    }
-
-    private var showsComposerSelections: Bool {
-        workspace.appshots.draft == nil && selectedModel?.kind.isLocal == true
-    }
-
-    @ViewBuilder
-    private var composerSelections: some View {
-        if selectedModel?.kind.isLocal == true, workspace.appshots.draft == nil, !workspace.fileRelay.manifest.grants.isEmpty {
-            ToolkitFolderPicker(
-                workspace: workspace, selection: $toolkitResourceID, label: L10n.text("Toolkit folder for this message")
-            )
-            .labelsHidden()
-            .fixedSize()
-            .disabled(workspace.isWorking || !draftAttachments.isEmpty)
-            .onChange(of: toolkitResourceID) { _, folder in
-                if folder != nil { toolkitMailAccountID = nil }
-            }
-        }
-        if workspace.appshots.draft == nil, selectedModel?.kind.isLocal == true {
-            ToolkitMailAccountPicker(
-                workspace: workspace, selection: $toolkitMailAccountID, label: L10n.text("Mail draft…")
-            )
-            .disabled(workspace.isWorking || !draftAttachments.isEmpty)
-            .onChange(of: toolkitMailAccountID) { _, account in
-                if account != nil { toolkitResourceID = nil }
             }
         }
     }
@@ -495,7 +273,16 @@ struct ChatView: View {
             }
             if task.status == .waiting, conversation.archivedAt == nil {
                 if workspace.state.models.contains(where: { $0.id == task.modelID && $0.needsMLXReplacement }) {
-                    MLXReplacementMenu(workspace: workspace, section: "tasks", id: task.id)
+                    let models = workspace.state.models.filter(\.supportsLocalFiles)
+                    Menu(L10n.text("Choose MLX model")) {
+                        if models.isEmpty { Text(L10n.text("Download a local model in Settings first.")) }
+                        ForEach(models) { model in
+                            Button(model.name) {
+                                Task { await workspace.rebindReplyModel(task.id, to: model.id) }
+                            }
+                        }
+                    }
+                    .disabled(workspace.isWorking)
                 } else {
                     Button(L10n.text("Retry reply")) { Task { await workspace.resume(task.id) } }
                         .disabled(workspace.isWorking)
@@ -506,19 +293,27 @@ struct ChatView: View {
     }
 
     private var sendButton: some View {
-        Button(action: sendDraft) {
-            Image(systemName: "paperplane.fill")
+        let canAct = pendingReply == nil ? canSendDraft : !workspace.isWorking
+        let title = pendingReply == nil ? L10n.text("Send") : L10n.text("Stop reply")
+        return Button {
+            if let reply = pendingReply {
+                Task { await workspace.cancel(reply.id) }
+            } else {
+                sendDraft()
+            }
+        } label: {
+            Image(systemName: pendingReply == nil ? "paperplane.fill" : "stop.fill")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(canSendDraft ? DesktopSurface.accentLabel(in: colorScheme) : Color.secondary)
+                .foregroundStyle(canAct ? DesktopSurface.accentLabel(in: colorScheme) : Color.secondary)
                 .frame(width: 32, height: 32)
-                .background(canSendDraft ? Color.accentColor : Color.secondary.opacity(0.14), in: .circle)
+                .background(canAct ? Color.accentColor : Color.secondary.opacity(0.14), in: .circle)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(L10n.text("Send"))
-        .help(L10n.text("Send"))
+        .accessibilityLabel(title)
+        .help(title)
         .keyboardShortcut(.return, modifiers: .command)
-        .disabled(!canSendDraft)
+        .disabled(!canAct)
     }
 
     private var attachmentMenu: some View {
@@ -544,14 +339,12 @@ struct ChatView: View {
             .padding(10)
             .frame(minWidth: 180)
             .disabled(!canPickFiles)
-            .help(canPickFiles ? L10n.text("Choose local files or folders") :
-                L10n.text("Select a local model and clear any window, Toolkit folder, or mail selection."))
+            .help(L10n.text("Choose local files or folders"))
         }
     }
 
     private var canPickFiles: Bool {
-        workspace.appshots.draft == nil && toolkitResourceID == nil && toolkitMailAccountID == nil &&
-            selectedModel?.supportsLocalFiles == true
+        selectedModel?.supportsLocalFiles == true
     }
 
     private var draftAttachmentList: some View {
@@ -596,9 +389,8 @@ struct ChatView: View {
 
     private var canSendDraft: Bool {
         workspace.isConnected && !workspace.isConnectionBusy && workspace.connectionError == nil &&
-            !workspace.isWorking && !isPickingFiles && !draft.trimmed.isEmpty &&
-            selectedModel != nil && (draftAttachments.isEmpty || canPickFiles) &&
-            (workspace.appshots.draft == nil || (selectedModel?.acceptsLocalImages == true && draftAttachments.isEmpty))
+            !workspace.isWorking && pendingReply == nil && !isPickingFiles && !draft.trimmed.isEmpty &&
+            selectedModel != nil && (draftAttachments.isEmpty || canPickFiles)
     }
 
     private func sendDraft() {
@@ -606,21 +398,14 @@ struct ChatView: View {
         let original = draft
         let message = original.trimmed
         let attachments = draftAttachments
-        let appshot = workspace.appshots.draft
-        let mailAccount = appshot == nil ? toolkitMailAccountID : nil
-        let resource = appshot == nil && mailAccount == nil ? toolkitResourceID : nil
         let conversationID = conversation.id
         Task {
             if await workspace.send(
                 message, in: conversationID, modelID: selectedModel.id, approveCloud: !selectedModel.kind.isLocal,
-                toolkitResourceID: resource, toolkitMailAccountID: mailAccount,
-                computerObservation: appshot?.observation, attachments: attachments
+                attachments: attachments
             ) {
-                if let appshot { workspace.appshots.remove(appshot.id) }
                 if draft == original { draft = "" }
                 if draftAttachments.map(\.id) == attachments.map(\.id) { draftAttachments = [] }
-                if toolkitResourceID == resource { toolkitResourceID = nil }
-                if toolkitMailAccountID == mailAccount { toolkitMailAccountID = nil }
             }
         }
     }
@@ -752,130 +537,12 @@ private struct ChatMessageView: View {
     }
 }
 
-private struct ScheduleSuggestionView: View {
-    let workspace: Workspace
-    let conversation: Conversation
-    let message: Message
-    let suggestion: ScheduleSuggestion
-
-    private var date: String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        formatter.timeZone = TimeZone(identifier: suggestion.timeZone)
-        return formatter.string(from: suggestion.firstRun)
-    }
-
-    private var scheduled: Bool {
-        workspace.state.schedules.contains {
-            $0.threadID == conversation.id && $0.title == suggestion.title &&
-                $0.firstRun == suggestion.firstRun && $0.timeZone == suggestion.timeZone &&
-                $0.repeatRule == suggestion.repeatRule && $0.kind == suggestion.kind
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label(suggestion.title, systemImage: "calendar.badge.clock")
-                .desktopUIFont(.callout, weight: .medium)
-            Text("\(suggestion.kind == .reminder ? L10n.text("Reminder") : L10n.text("Analysis")) · \(L10n.lookup(suggestion.repeatRule.rawValue.capitalized))")
-                .desktopUIFont(.caption)
-                .foregroundStyle(.secondary)
-            Text("\(date) · \(suggestion.timeZone)")
-                .desktopUIFont(.caption)
-                .foregroundStyle(.secondary)
-            if scheduled {
-                Label(L10n.text("Scheduled"), systemImage: "checkmark.circle")
-                    .foregroundStyle(.secondary)
-                    .desktopUIFont(.callout)
-            } else if conversation.archivedAt == nil && suggestion.isValid(after: .now) {
-                Button(L10n.text("Confirm schedule")) {
-                    Task { await workspace.confirmSchedule(suggestedBy: message.id) }
-                }
-                .disabled(workspace.isWorking)
-            } else {
-                Text(L10n.text("Schedule suggestion expired or archived."))
-                    .desktopUIFont(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(12)
-        .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 8))
-    }
-}
-
-struct ToolkitSuggestionView: View {
-    let workspace: Workspace
-    let requestID: UUID
-    let suggestion: ToolkitSuggestion
-    let unavailable: Bool
-
-    @ViewState private var submitted: ToolkitInvocation?
-
-    private var grant: DeviceFileGrant? {
-        workspace.fileRelay.manifest.grants.first { $0.id == suggestion.resourceID }
-    }
-
-    private var job: DeviceFileJob? {
-        workspace.fileRelay.manifest.jobs.first { $0.id == (submitted?.id ?? requestID) }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label(L10n.lookup(suggestion.tool.descriptor.title), systemImage: "hammer")
-                .desktopUIFont(.callout, weight: .medium)
-            if let grant {
-                LabeledContent(L10n.text("Folder"), value: "\(grant.name) · \(workspace.toolkitDeviceName(grant.deviceID))")
-            }
-            LabeledContent(L10n.text("Path"), value: suggestion.path.isEmpty ? "." : suggestion.path)
-            if let destination = suggestion.destination {
-                LabeledContent(L10n.text("Destination"), value: destination)
-            }
-            if let status = job?.status ?? submitted?.status.rawValue {
-                LabeledContent(L10n.text("Status"), value: L10n.lookup(status.capitalized))
-                if let result = job?.result ?? submitted?.result {
-                    DisclosureGroup(L10n.text("Result")) {
-                        ScrollView {
-                            Text(result)
-                                .desktopCodeFont()
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxHeight: 200)
-                    }
-                }
-                if let error = job?.error ?? submitted?.error {
-                    Text(L10n.error(error)).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-            } else if !unavailable, grant != nil {
-                if suggestion.tool.descriptor.approval == .targetDevice {
-                    Text(L10n.text("The target Mac will ask before moving the file."))
-                        .foregroundStyle(.secondary)
-                }
-                Button(L10n.text("Confirm file action")) {
-                    Task { submitted = await workspace.confirmToolkit(suggestedBy: requestID) }
-                }
-                .disabled(workspace.isWorking)
-            } else {
-                Text(unavailable ? L10n.text("This proposal can no longer be confirmed.") : L10n.text("Folder access is unavailable."))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .desktopUIFont(.callout)
-        .textSelection(.enabled)
-        .padding(12)
-        .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 8))
-    }
-}
-
 struct NewConversationSheet: View {
     let workspace: Workspace
-    var defaultProjectID: UUID? = nil
     let onCreated: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @ViewState private var title = ""
-    @ViewState private var role = "task"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -886,20 +553,13 @@ struct NewConversationSheet: View {
                     .labelsHidden()
                     .accessibilityLabel(L10n.text("Title"))
                     .textFieldStyle(.roundedBorder)
-                if defaultProjectID == nil {
-                    Picker(L10n.text("Role"), selection: $role) {
-                        Text(L10n.text("Task")).tag("task")
-                        Text(L10n.text("Area")).tag("area")
-                        Text(L10n.text("Project")).tag("project")
-                    }
-                }
             }
             HStack {
                 Spacer()
                 Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L10n.text("Create")) {
                     Task {
-                        if let id = await workspace.createConversation(title.trimmed, role: role, projectID: defaultProjectID) {
+                        if let id = await workspace.createConversation(title.trimmed) {
                             dismiss()
                             onCreated(id)
                         }
@@ -912,7 +572,6 @@ struct NewConversationSheet: View {
         }
         .padding(22)
         .frame(width: 415)
-        .onAppear { if defaultProjectID != nil { role = "project" } }
     }
 }
 

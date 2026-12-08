@@ -1,34 +1,15 @@
 import AidesCore
 import SwiftUI
 
-enum WorkspacePage: String, CaseIterable, Identifiable {
-    case conversations, projects, workers, activity
-
-    var id: Self { self }
-    var title: String { L10n.lookup(rawValue.capitalized) }
-    var icon: String {
-        switch self {
-        case .conversations: "bubble.left.and.bubble.right"
-        case .projects: "folder"
-        case .workers: "gearshape.2"
-        case .activity: "chart.bar.xaxis"
-        }
-    }
-}
-
 struct WorkspaceView: View {
     private let windowControlsInset: CGFloat = 39
     @Bindable var workspace: Workspace
     let updates: DesktopUpdates
     @Environment(\.colorScheme) private var colorScheme
 
-    @ViewState private var page = WorkspacePage.conversations
     @ViewState private var showsSettings: Bool
     @ViewState private var settingsPane = SettingsPane.models
-    @ViewState private var toolkitPane = ToolkitPane.files
     @ViewState private var conversationID: UUID?
-    @ViewState private var projectID: UUID?
-    @ViewState private var inspectorTaskID: UUID?
     @ViewState private var drafts: [UUID: String] = [:]
     @ViewState private var draftAttachments: [UUID: [ChatFileAttachment]] = [:]
     @ViewState private var unconnectedDraft = ""
@@ -54,7 +35,7 @@ struct WorkspaceView: View {
         .overlay {
             if showsSettings {
                 SettingsOverlay(workspace: workspace, updates: updates, pane: $settingsPane,
-                                toolkitPane: $toolkitPane, cloudDialog: $cloudDialog,
+                                cloudDialog: $cloudDialog,
                                 showsLocalCatalog: $showsLocalCatalog, localModels: localModels) {
                     showsSettings = false
                 }
@@ -102,7 +83,6 @@ struct WorkspaceView: View {
         }
         .sheet(isPresented: $showsNewConversation) {
             NewConversationSheet(workspace: workspace) { id in
-                page = .conversations
                 conversationID = id
             }
         }
@@ -110,10 +90,8 @@ struct WorkspaceView: View {
 
     private var workspaceShell: some View {
         GeometryReader { geometry in
-            let hasSidebar = page == .conversations && showsConversationSidebar
+            let hasSidebar = showsConversationSidebar
             let sidebarWidth = hasSidebar ? min(244, max(188, geometry.size.width * 0.24)) : 0
-            let detailWidth = geometry.size.width - 53 - sidebarWidth
-            let usesInlineInspector = detailWidth >= 880
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: windowControlsInset)
@@ -123,7 +101,6 @@ struct WorkspaceView: View {
                             Divider()
                             ConversationSidebar(
                                 conversations: workspace.isConnected ? workspace.state.threads : [],
-                                projects: workspace.isConnected ? workspace.state.projects : [],
                                 selection: $conversationID,
                                 canCreateConversation: workspace.isConnected && !workspace.isConnectionBusy,
                                 newConversation: { showsNewConversation = true }
@@ -147,32 +124,9 @@ struct WorkspaceView: View {
                 if hasSidebar { Divider() }
                 VStack(spacing: 0) {
                     connectionBanner
-                    HStack(spacing: 0) {
-                        mainContent
-                            .id(workspace.workspaceResetRevision)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .accessibilityHidden(!usesInlineInspector && inspectorTask != nil)
-                        if usesInlineInspector, let inspectorTask {
-                            Divider()
-                            workerInspector(inspectorTask)
-                                .frame(width: 326)
-                        }
-                    }
-                    .overlay(alignment: .trailing) {
-                        if !usesInlineInspector, let inspectorTask {
-                            ZStack(alignment: .trailing) {
-                                Rectangle()
-                                    .fill(.black.opacity(0.18))
-                                    .onTapGesture { inspectorTaskID = nil }
-                                    .accessibilityHidden(true)
-                                workerInspector(inspectorTask)
-                                    .frame(width: min(390, max(0, detailWidth - 24)))
-                                    .frame(maxHeight: .infinity)
-                                    .background(DesktopSurface.content(in: colorScheme))
-                                    .shadow(radius: 10)
-                            }
-                        }
-                    }
+                    conversationsView
+                        .id(workspace.workspaceResetRevision)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .padding(.top, hasSidebar ? 0 : windowControlsInset)
                 .scrollContentBackground(.hidden)
@@ -190,19 +144,9 @@ struct WorkspaceView: View {
             drafts.removeAll()
             draftAttachments.removeAll()
             unconnectedDraft = ""
-            projectID = nil
-            inspectorTaskID = nil
             showsNewConversation = false
             conversationID = nil
             selectConversation(from: workspace.state.threads.map(\.id))
-        }
-        .onChange(of: page) { _, _ in inspectorTaskID = nil }
-        .onChange(of: workspace.appshots.draft?.id) { _, id in
-            guard id != nil else { return }
-            page = .conversations
-            if workspace.state.threads.first(where: { $0.id == conversationID })?.archivedAt != nil {
-                conversationID = workspace.state.threads.last { $0.archivedAt == nil }?.id
-            }
         }
     }
 
@@ -265,42 +209,11 @@ struct WorkspaceView: View {
         return workspace.isLocalMode ? L10n.text("Local server unavailable") : L10n.text("Remote server disconnected")
     }
 
-    private func workerInspector(_ task: WorkItem) -> some View {
-        WorkerInspector(workspace: workspace, task: task) { inspectorTaskID = nil }
-            .onExitCommand { inspectorTaskID = nil }
-    }
-
-    private var inspectorTask: WorkItem? {
-        workspace.state.tasks.first { $0.id == inspectorTaskID }
-    }
-
     private var navigationRail: some View {
         VStack(spacing: 8) {
-            if page == .conversations {
-                sidebarToggle
-            }
-            ForEach(WorkspacePage.allCases) { destination in
-                destinationButton(destination)
-                    .disabled(workspace.isPreview && destination != .conversations)
-            }
+            sidebarToggle
             Spacer(minLength: 8)
 
-            if workspace.fileRelay.pendingMove != nil {
-                railButton(L10n.text("Review file change"), icon: "doc.badge.ellipsis") {
-                    toolkitPane = .files
-                    settingsPane = .toolkit
-                    showsSettings = true
-                }
-            }
-            if workspace.computerRelay.hasLocalReview {
-                railButton(L10n.text("Review desktop task"), icon: "exclamationmark.triangle", highlighted: true,
-                           action: showComputerUse)
-            }
-            if let run = workspace.computerRelay.activeLocalRun {
-                railButton(L10n.text("Pause desktop task"), icon: "pause.circle") {
-                    Task { await workspace.computerRelay.control(run, .pause) }
-                }
-            }
             if updates.hasUpdate {
                 railButton(L10n.text("Update available"), icon: "arrow.down.circle", highlighted: true, action: updates.openUpdate)
             }
@@ -330,27 +243,6 @@ struct WorkspaceView: View {
         .accessibilityIdentifier("conversation-sidebar-toggle")
     }
 
-    private func destinationButton(_ destination: WorkspacePage) -> some View {
-        let approvalCount = destination == .workers
-            ? workspace.state.workerRuns.count { $0.status == .waitingApproval }
-            : 0
-        let title = approvalCount > 0 ? L10n.text("\(destination.title), \(approvalCount) awaiting approval") : destination.title
-        return railButton(title, icon: destination.icon, highlighted: page == destination) {
-            page = destination
-        }
-        .overlay(alignment: .topTrailing) {
-            if approvalCount > 0 {
-                Circle()
-                    .fill(Color.orange)
-                    .frame(width: 6, height: 6)
-                    .padding(4)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-            }
-        }
-        .accessibilityAddTraits(page == destination ? .isSelected : [])
-    }
-
     private func railButton(
         _ title: String,
         icon: String,
@@ -372,26 +264,6 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder
-    private var mainContent: some View {
-        switch page {
-        case .conversations:
-            conversationsView
-        case .projects:
-            ProjectsView(workspace: workspace, selection: $projectID) { id in
-                page = .conversations
-                conversationID = id
-            } showWorker: { id in
-                inspectorTaskID = id
-            }
-            .disabled(!workspace.isConnected || workspace.isConnectionBusy)
-        case .workers:
-            WorkersView(workspace: workspace) { inspectorTaskID = $0 }
-        case .activity:
-            ActivityView(state: workspace.state)
-        }
-    }
-
-    @ViewBuilder
     private var conversationsView: some View {
         if workspace.isConnected, let current = workspace.state.threads.first(where: { $0.id == conversationID }) {
             ChatView(
@@ -404,9 +276,7 @@ struct WorkspaceView: View {
                 draftAttachments: Binding(
                     get: { draftAttachments[current.id, default: []] },
                     set: { draftAttachments[current.id] = $0 }
-                ),
-                showWorker: { inspectorTaskID = $0 },
-                showComputerUse: showComputerUse
+                )
             )
             .id(current.id)
         } else {
@@ -424,12 +294,6 @@ struct WorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    private func showComputerUse() {
-        toolkitPane = .computer
-        settingsPane = .toolkit
-        showsSettings = true
     }
 }
 

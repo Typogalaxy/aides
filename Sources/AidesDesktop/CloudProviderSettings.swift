@@ -49,7 +49,7 @@ extension CloudConnectionMethod {
         case .chatGPTSubscription:
             L10n.text("Eligible requests can use your ChatGPT plan or credits balance.")
         case .qwenTokenPlan:
-            L10n.text("Use this plan for eligible interactive requests only. Scheduled tasks and unattended Workers are unavailable.")
+            L10n.text("Use this plan for eligible chats.")
         case .miniMaxMPlan:
             L10n.text("Use the subscription key for your MiniMax M Plan.")
         default:

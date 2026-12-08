@@ -3,14 +3,12 @@ import SwiftUI
 
 struct ConversationSidebar: View {
     let conversations: [Conversation]
-    let projects: [Project]
     @Binding var selection: UUID?
     let canCreateConversation: Bool
     let newConversation: () -> Void
 
     @ViewState private var query = ""
     @ViewState private var isSearching = false
-    @ViewState private var collapsedProjects: Set<UUID> = []
     @ViewState private var showsArchived = false
     @FocusState private var isSearchFocused: Bool
 
@@ -21,8 +19,6 @@ struct ConversationSidebar: View {
     var body: some View {
         let active = conversations.filter { $0.archivedAt == nil }
         let archived = conversations.filter { $0.archivedAt != nil }
-        let projectThreads = Dictionary(grouping: active.filter { $0.projectID != nil }, by: \.projectID)
-        let visibleProjects = projects.filter { projectThreads[$0.id] != nil }
 
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -73,20 +69,9 @@ struct ConversationSidebar: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 11) {
                     if searchText.isEmpty {
-                        if !visibleProjects.isEmpty {
-                            sidebarSection(L10n.text("Projects")) {
-                                ForEach(visibleProjects) { project in
-                                    projectGroup(project, conversations: projectThreads[project.id] ?? [])
-                                }
-                            }
-                        }
-                        let projectIDs = Set(visibleProjects.map(\.id))
-                        let looseConversations = active.reversed().filter {
-                            !($0.projectID.map(projectIDs.contains) ?? false)
-                        }
-                        if !looseConversations.isEmpty {
+                        if !active.isEmpty {
                             sidebarSection(L10n.text("Conversations")) {
-                                ForEach(looseConversations) { conversation in
+                                ForEach(active.reversed()) { conversation in
                                     conversationRow(conversation)
                                 }
                             }
@@ -110,10 +95,8 @@ struct ConversationSidebar: View {
                             .padding(.horizontal, 6)
                         }
                     } else {
-                        let projectNames = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0.name) })
                         let matches = conversations.reversed().filter {
-                            chatTitle($0).localizedStandardContains(searchText) ||
-                            $0.projectID.flatMap { projectNames[$0] }?.localizedStandardContains(searchText) == true
+                            chatTitle($0).localizedStandardContains(searchText)
                         }
                         if matches.isEmpty {
                             Text(L10n.text("No matching conversations"))
@@ -155,30 +138,6 @@ struct ConversationSidebar: View {
                 .padding(.bottom, 3)
             content()
         }
-    }
-
-    private func projectGroup(_ project: Project, conversations: [Conversation]) -> some View {
-        DisclosureGroup(isExpanded: Binding(
-            get: { !collapsedProjects.contains(project.id) },
-            set: { expanded in
-                if expanded {
-                    collapsedProjects.remove(project.id)
-                } else {
-                    collapsedProjects.insert(project.id)
-                }
-            }
-        )) {
-            ForEach(conversations.reversed()) { conversation in
-                conversationRow(conversation)
-            }
-            .padding(.leading, 7)
-        } label: {
-            Label(project.name, systemImage: "folder")
-                .desktopUIFont(.body, weight: .medium)
-                .lineLimit(1)
-                .help(project.name)
-        }
-        .padding(.horizontal, 6)
     }
 
     private func conversationRow(_ conversation: Conversation, icon: String? = nil) -> some View {
