@@ -636,7 +636,6 @@
   "Search memory": "搜索记忆",
   "Search terms": "搜索关键词",
   "Search terms (optional)": "搜索词（可选）",
-  "Secretary": "秘书",
   "Select UTF-8 text files or folders. A folder shares only its immediate file and folder names.": "请选择 UTF-8 文本文件或文件夹。选择文件夹时，只共享其直接子项的名称。",
   "Select a local Ollama model and clear any window, Toolkit folder, or mail selection.": "请选择本地 Ollama 模型，并清除已选的窗口、工具箱文件夹或邮件账户。",
   "Select a project": "请选择项目",

@@ -37,8 +37,8 @@ struct ToolkitLocalView: View {
                     } else if action.id == "memory.search" {
                         Picker(L10n.text("Conversation scope"), selection: $threadID) {
                             Text(L10n.text("Global")).tag(UUID?.none)
-                            ForEach(workspace.state.threads.filter { $0.role != .secretary }) { conversation in
-                                Text(conversation.title).tag(Optional(conversation.id))
+                            ForEach(workspace.state.threads) { conversation in
+                                Text(chatTitle(conversation)).tag(Optional(conversation.id))
                             }
                         }
                     }

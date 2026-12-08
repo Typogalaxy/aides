@@ -8,10 +8,9 @@ enum ChatGPTLinks {
 extension Conversation {
     var icon: String {
         switch role {
-        case .secretary: "sparkles"
         case .area: "square.grid.2x2"
         case .project: "folder"
-        case .task: "bubble.left"
+        case .task, .secretary: "bubble.left"
         }
     }
 }

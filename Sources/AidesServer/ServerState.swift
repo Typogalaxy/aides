@@ -54,7 +54,7 @@ struct ServerState: Codable, Sendable {
     }
 
     private func isEmptySecretary(_ thread: Conversation) -> Bool {
-        thread.role == .secretary && thread.title == "Secretary" && thread.projectID == nil &&
+        thread.hasLegacySecretaryTitle && thread.projectID == nil &&
             thread.messages.isEmpty && thread.modelID == nil && thread.archivedAt == nil && thread.report == nil &&
             !app.tasks.contains { $0.threadID == thread.id } && !app.schedules.contains { $0.threadID == thread.id } &&
             !(computerRuns ?? [:]).values.contains { $0.run.threadID == thread.id }
@@ -64,7 +64,7 @@ struct ServerState: Codable, Sendable {
         let emptyIDs = Set(app.threads.filter(isEmptySecretary).map(\.id))
         app.threads.removeAll { emptyIDs.contains($0.id) }
         for index in app.threads.indices where app.threads[index].role == .secretary {
-            app.threads[index].role = .task
+            app.threads[index].retireSecretary()
         }
         for index in app.models.indices where app.models[index].kind == .mlx && app.models[index].keepLoaded == true {
             app.models[index].keepLoaded = false

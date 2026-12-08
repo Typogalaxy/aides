@@ -70,7 +70,7 @@ public struct ReplyPreviewUpdate: Codable, Sendable {
 
 public struct Conversation: Codable, Identifiable, Sendable {
     public let id: UUID
-    public let title: String
+    public private(set) var title: String
     public var role: ConversationRole
     public let projectID: UUID?
     public var messages: [Message]
@@ -84,6 +84,16 @@ public struct Conversation: Codable, Identifiable, Sendable {
         self.role = role
         self.projectID = projectID
         messages = []
+    }
+
+    public var hasLegacySecretaryTitle: Bool {
+        role == .secretary && (title == "Secretary" || title == "秘书")
+    }
+
+    public mutating func retireSecretary() {
+        guard role == .secretary else { return }
+        if hasLegacySecretaryTitle { title = "Conversation" }
+        role = .task
     }
 }
 

@@ -112,8 +112,7 @@ struct ConversationSidebar: View {
                     } else {
                         let projectNames = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0.name) })
                         let matches = conversations.reversed().filter {
-                            $0.title.localizedStandardContains(searchText) ||
-                                chatTitle($0).localizedStandardContains(searchText) ||
+                            chatTitle($0).localizedStandardContains(searchText) ||
                             $0.projectID.flatMap { projectNames[$0] }?.localizedStandardContains(searchText) == true
                         }
                         if matches.isEmpty {
@@ -204,8 +203,5 @@ struct ConversationSidebar: View {
 }
 
 func chatTitle(_ conversation: Conversation) -> String {
-    if conversation.role == .secretary, conversation.title == "Secretary" {
-        return L10n.text("Secretary")
-    }
-    return conversation.title
+    conversation.hasLegacySecretaryTitle ? L10n.text("Conversation") : conversation.title
 }

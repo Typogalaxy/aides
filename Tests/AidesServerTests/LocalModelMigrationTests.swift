@@ -34,6 +34,8 @@ struct LocalModelMigrationTests {
             state.app.projects.append(project)
             state.app.threads[0].messages = [draft]
             state.app.threads[0].modelID = old.id
+            state.app.threads.append(Conversation(title: "秘书", role: .secretary))
+            state.app.threads.append(Conversation(title: "Secretary", role: .task))
             state.app.models = [old]
             state.app.settings.defaultModelID = old.id
             state.app.settings.reviewModelID = old.id
@@ -56,6 +58,7 @@ struct LocalModelMigrationTests {
 
         let migrated = try await AidesService(host: host)
         let snapshot = await migrated.store.snapshot()
+        #expect(snapshot.app.threads.map(\.title) == ["Conversation", "Secretary"])
         #expect(snapshot.app.threads[0].messages.first?.id == draft.id)
         #expect(snapshot.app.threads[0].role == .task)
         #expect(snapshot.app.schedules.first?.threadID == snapshot.app.threads[0].id)

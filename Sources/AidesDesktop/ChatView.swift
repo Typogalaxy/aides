@@ -139,13 +139,14 @@ struct ChatView: View {
     }
 
     private func conversationHeader(compact: Bool) -> some View {
-        HStack(spacing: 12) {
+        let role: ConversationRole = conversation.role == .secretary ? .task : conversation.role
+        return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(chatTitle(conversation))
                     .desktopUIFont(.headline)
                     .lineLimit(1)
                     .help(chatTitle(conversation))
-                Text(L10n.lookup(conversation.role.rawValue.capitalized))
+                Text(L10n.lookup(role.rawValue.capitalized))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
             }
