@@ -47,7 +47,7 @@ class Client:
         self.port = port
         self.token = token
 
-    def request(self, method, route, payload=None, status=200):
+    def request(self, method, route, payload=None, status=200, *, timeout=5):
         headers = {"Accept": "application/json"}
         body = None
         if self.token:
@@ -56,7 +56,7 @@ class Client:
             body = json.dumps(payload).encode()
             headers["Content-Type"] = "application/json"
 
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
         try:
             connection.request(method, "/api/v1" + route, body=body, headers=headers)
             response = connection.getresponse()

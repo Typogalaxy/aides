@@ -95,6 +95,20 @@ def task_with_status(client, identifier, status, timeout=120):
     return wait_for(ready, "The inference task did not reach " + status, timeout=timeout)
 
 
+def wait_for_reply_preview(client, thread, task):
+    def ready():
+        # The App Server can hold an empty poll open for 12 seconds while MLX loads.
+        preview = client.request("GET", "/reply-preview", timeout=20).get("preview")
+        if preview and preview["id"] == task and preview["threadID"] == thread and preview["text"]:
+            return preview
+        item = find(client.state()["tasks"], id=task)
+        require(item is not None and item["status"] in {"queued", "running"},
+                f"MLX inference ended before it streamed a reply: {item['status'] if item else 'missing task'}")
+        return None
+
+    return wait_for(ready, "No visible MLX reply streamed within 120 seconds", timeout=120)
+
+
 def exercise_upgrade(server, owner, thread, old_profile, root):
     initial = owner.state()
     due = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
@@ -179,9 +193,8 @@ def exercise(binary, root, catalog_only, vision_cache):
         server.command_prefix = OFFLINE
         server.start()
         require(installation(owner, TEXT)["status"] == "downloaded", "The text model was lost on restart")
-        task = send(owner, thread, text["id"], "Write a numbered list of 40 different fruit names with one sentence each.")
-        preview = owner.request("GET", "/reply-preview").get("preview")
-        require(preview and preview["threadID"] == thread and preview["text"], "No visible MLX reply streamed")
+        task = send(owner, thread, text["id"], "Write a numbered list of 80 different fruit names with one sentence each.")
+        wait_for_reply_preview(owner, thread, task)
         owner.post("/tasks/" + task + "/cancel", {})
         task_with_status(owner, task, "cancelled")
         task = send(peer, thread, text["id"], "What is two plus two? Answer briefly.")
