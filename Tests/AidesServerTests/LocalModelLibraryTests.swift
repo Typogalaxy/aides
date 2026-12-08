@@ -11,8 +11,11 @@ struct LocalModelLibraryTests {
         #expect(first.models.count == 2)
         #expect(first.nextPage == 2)
         #expect(first.models.first?.variants.count == 2)
+        #expect(first.models.first?.variants.allSatisfy { $0.defaultContextLength == 32_768 } == true)
         let second = LocalModelCatalog.page(query: "", page: 2)
         #expect(second.models.map(\.id) == ["qwen4-35b-a3b"])
+        #expect(second.models.first?.variants.first?.defaultContextLength == 65_536)
+        #expect(second.models.first?.variants.first?.contextLength == 131_072)
         #expect(second.nextPage == nil)
         #expect(LocalModelCatalog.page(query: "SmolVLM", page: 1).models.isEmpty)
         #expect(LocalModelCatalog.page(query: "qwen4 35b", page: 1).models.first?.id == "qwen4-35b-a3b")
@@ -46,7 +49,8 @@ struct LocalModelLibraryTests {
         let firstSnapshot = await fixture.store.snapshot()
         let profile = try #require(firstSnapshot.app.models.first)
         #expect(profile.canRun)
-        #expect(profile.contextLength == 8192)
+        #expect(profile.contextLength == nil)
+        #expect(await library.variant(for: fixture.variant)?.defaultContextLength == 8_192)
         try await fixture.store.update { state in
             state.app.settings.defaultModelID = profile.id
             var run = WorkItem(title: "Finished with the fixture", modelID: profile.id)
@@ -61,13 +65,13 @@ struct LocalModelLibraryTests {
         #expect(otherSnapshot.app.models.first?.canRun == true)
         #expect(otherSnapshot.app.settings.defaultModelID == nil)
         #expect(otherSnapshot.app.tasks.isEmpty)
-        #expect(await library.inventory().first?.references == [LocalModelReference(.secretary)])
+        #expect(await library.inventory().first?.references == [LocalModelReference(.automation)])
         do {
             try await library.delete(fixture.variant) { _ in }
-            Issue.record("Deleting a model assigned to Secretary should fail.")
+            Issue.record("Deleting a model assigned to automation should fail.")
         } catch let abort as Abort {
             #expect(abort.status == .conflict)
-            #expect(abort.reason.contains("Secretary"))
+            #expect(abort.reason.contains("automation"))
         }
         #expect(FileManager.default.fileExists(atPath: fixture.weights.path))
 

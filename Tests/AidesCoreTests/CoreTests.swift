@@ -4,7 +4,8 @@ import Testing
 
 @Test func workerRunsOnlyIncludeDelegatedModelWork() throws {
     var state = AppState()
-    let secretary = state.threads[0]
+    #expect(state.threads.isEmpty)
+    let secretary = Conversation(title: "Legacy Secretary", role: .secretary)
     let project = Conversation(title: "Project", role: .project)
     let review = WorkItem(title: "Review plan", kind: .review)
     let analysis = WorkItem(title: "Research", kind: .analysis)
@@ -27,8 +28,11 @@ import Testing
 @Test func storeRestoresTheOriginalConversationAndRevision() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let first = try StateStore(directory: directory, defaultState: AppState())
-    let id = await first.snapshot().threads[0].id
+    var initial = AppState()
+    let thread = Conversation(title: "Existing chat", role: .task)
+    initial.threads = [thread]
+    let first = try StateStore(directory: directory, defaultState: initial)
+    let id = thread.id
     try await first.update { state in
         state.threads[0].messages.append(Message("Preserve this", role: .user))
         state.revision = 1

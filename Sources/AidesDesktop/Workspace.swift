@@ -776,11 +776,11 @@ final class Workspace {
         }
     }
 
-    func configureLocalModel(id: UUID, contextLength: Int?, keepLoaded: Bool?) async -> Bool {
+    func configureLocalModel(id: UUID, contextLength: Int?, useDefaultContext: Bool) async -> Bool {
         var saved = false
         await perform {
             try await update(["local-models", "profile"], LocalModelProfileForm(
-                id: id, contextLength: contextLength, keepLoaded: keepLoaded
+                id: id, contextLength: contextLength, useDefaultContext: useDefaultContext
             ))
             saved = true
         }
@@ -931,7 +931,7 @@ struct ScheduleRequest: Encodable {
 private struct LocalModelProfileForm: Encodable {
     let id: UUID
     let contextLength: Int?
-    let keepLoaded: Bool?
+    let useDefaultContext: Bool
 }
 
 struct MemoryRequest: Encodable {

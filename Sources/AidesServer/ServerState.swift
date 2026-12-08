@@ -33,11 +33,7 @@ struct ServerState: Codable, Sendable {
     var cloudCredentialIDs: [UUID: UUID]?
 
     func containsUserData(ignoringLocalDevice deviceID: UUID?) -> Bool {
-        let emptyDefaultConversation = app.threads.count == 1 && app.threads.allSatisfy {
-            $0.role == .secretary && $0.title == "Secretary" && $0.projectID == nil && $0.messages.isEmpty &&
-                $0.modelID == nil && $0.archivedAt == nil && $0.report == nil
-        }
-        let hasWorkspaceContent = !emptyDefaultConversation || !app.projects.isEmpty || !app.tasks.isEmpty ||
+        let hasWorkspaceContent = app.threads.contains { !isEmptySecretary($0) } || !app.projects.isEmpty || !app.tasks.isEmpty ||
             !app.models.isEmpty || app.chatGPTAccount != nil || app.cloudConnections?.isEmpty == false ||
             !app.schedules.isEmpty || !memory.isEmpty || !replyMessages.isEmpty ||
             app.settings.defaultModelID != nil || app.settings.reviewModelID != nil ||
@@ -55,6 +51,24 @@ struct ServerState: Codable, Sendable {
             toolkitMailDrafts?.isEmpty == false || toolkitMailRetiredDraftIDs?.isEmpty == false ||
             cloudCredentialIDs?.isEmpty == false
         return hasWorkspaceContent || hasPairingsOrActivity || hasToolkitData
+    }
+
+    private func isEmptySecretary(_ thread: Conversation) -> Bool {
+        thread.role == .secretary && thread.title == "Secretary" && thread.projectID == nil &&
+            thread.messages.isEmpty && thread.modelID == nil && thread.archivedAt == nil && thread.report == nil &&
+            !app.tasks.contains { $0.threadID == thread.id } && !app.schedules.contains { $0.threadID == thread.id } &&
+            !(computerRuns ?? [:]).values.contains { $0.run.threadID == thread.id }
+    }
+
+    mutating func retireSecretary() {
+        let emptyIDs = Set(app.threads.filter(isEmptySecretary).map(\.id))
+        app.threads.removeAll { emptyIDs.contains($0.id) }
+        for index in app.threads.indices where app.threads[index].role == .secretary {
+            app.threads[index].role = .task
+        }
+        for index in app.models.indices where app.models[index].kind == .mlx && app.models[index].keepLoaded == true {
+            app.models[index].keepLoaded = false
+        }
     }
 
     mutating func discardChatAttachments(for taskID: UUID) {

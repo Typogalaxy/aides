@@ -165,11 +165,7 @@ extension AidesService {
                 current.lastError = "The device that enabled this watch is no longer paired. Recreate the watch from a paired device."
             } else if let messages {
                 current.lastError = nil
-                if current.accept(messages) > 0,
-                   let thread = state.app.threads.firstIndex(where: { $0.role == .secretary }) {
-                    let notice = "A mail watch found new matching messages. Open Toolkit to review them."
-                    state.app.threads[thread].messages.append(Message(notice, role: .system, notificationKind: .sourceUpdate))
-                }
+                _ = current.accept(messages)
             } else if let failure {
                 current.lastError = failure.reason
                 current.paused = [.badRequest, .unauthorized, .forbidden, .notFound, .conflict].contains(failure.status)

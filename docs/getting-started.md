@@ -35,8 +35,10 @@ resources.
 In a conversation, choose a downloaded model next to Send. Aides remembers
 the selection and Workers inherit it unless you explicitly choose another.
 Choose a model with image input for window attachments. Set a local review
-model to check sensitive operations. A model can be kept loaded from its
-settings; other loaded models are evicted when idle or under memory pressure.
+model to check sensitive operations. In **Local Models → Runtime settings**,
+choose a context window for each model. The default is 64K or the supported
+maximum if it is lower. Models load on demand and are evicted when idle or
+under memory pressure.
 Model files are cached on the host outside the workspace.
 
 An upgrade retains older local model records for history. Download an MLX

@@ -169,6 +169,7 @@
   "Choose a different model for this Worker. The conversation model cannot run background tasks.": "请为此后台助手选择其他模型。当前对话模型无法执行后台任务。",
   "Choose a local Ollama model to send attachments.": "发送附件前请选择本地 Ollama 模型。",
   "Choose a local model": "选择本地模型",
+  "Choose a conversation": "选择对话",
   "Choose a model": "选择模型",
   "Choose a model before sending": "发送前请选择模型",
   "Choose a paired Mac": "选择一台已配对的 Mac",

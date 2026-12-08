@@ -572,8 +572,8 @@ struct NewScheduleSheet: View {
             DatePicker(L10n.text("First run"), selection: $firstRun, in: Date.now...)
             TextField(L10n.text("Repeat time zone"), text: $timeZone, prompt: Text(TimeZone.current.identifier))
             Picker(L10n.text("Conversation"), selection: $threadID) {
-                Text(L10n.text("Secretary")).tag(UUID?.none)
-                ForEach(workspace.state.threads.filter { $0.role != .secretary && $0.archivedAt == nil }) { thread in
+                Text(L10n.text(kind == "reminder" ? "Choose a conversation" : "None")).tag(UUID?.none)
+                ForEach(workspace.state.threads.filter { $0.archivedAt == nil }) { thread in
                     Text(chatTitle(thread)).tag(Optional(thread.id))
                 }
             }
@@ -597,7 +597,8 @@ struct NewScheduleSheet: View {
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
-            .disabled(title.trimmed.isEmpty || TimeZone(identifier: timeZone.trimmed) == nil || workspace.isWorking)
+            .disabled(title.trimmed.isEmpty || TimeZone(identifier: timeZone.trimmed) == nil || workspace.isWorking ||
+                      (kind == "reminder" && threadID == nil))
         }
     }
 }

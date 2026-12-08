@@ -173,59 +173,54 @@ private struct MLXProfileControls: View {
     let workspace: Workspace
     let model: ModelProfile
     let maximumContext: Int
-    @ViewState private var customContext: String
-    @ViewState private var keepLoaded: Bool
+    @ViewState private var selectedContext: Int?
 
     init(workspace: Workspace, model: ModelProfile, maximumContext: Int) {
         self.workspace = workspace
         self.model = model
         self.maximumContext = maximumContext
-        _customContext = ViewState(initialValue: String(model.contextLength ?? min(32_768, maximumContext)))
-        _keepLoaded = ViewState(initialValue: model.keepLoaded ?? false)
+        _selectedContext = ViewState(initialValue: model.contextLength)
     }
 
-    private var contextLength: Int? {
-        guard let value = Int(customContext.trimmed), value >= 512, value <= maximumContext else { return nil }
-        return value
+    private var contextOptions: [Int] {
+        var options = Set([8_192, 16_384, 32_768, 65_536, 131_072].filter { $0 <= maximumContext })
+        options.insert(maximumContext)
+        if let context = model.contextLength { options.insert(context) }
+        return options.sorted()
+    }
+
+    private func contextLabel(_ context: Int) -> String {
+        if context.isMultiple(of: 1_024) { return "\(context / 1_024)K" }
+        return context.formatted(.number.locale(L10n.locale))
     }
 
     var body: some View {
         DisclosureGroup(L10n.text("Runtime settings")) {
             VStack(alignment: .leading, spacing: 8) {
-                SettingsField(L10n.text("Context length (tokens)")) {
-                    TextField("", text: $customContext)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 145)
-                        .accessibilityLabel(L10n.text("Context length (tokens)"))
+                Picker(L10n.text("Context length (tokens)"), selection: $selectedContext) {
+                    let defaultLabel = contextLabel(LocalModelVariant.defaultContextLength(maximum: maximumContext))
+                    Text(L10n.text("Default (\(defaultLabel))")).tag(Int?.none)
+                    ForEach(contextOptions, id: \.self) { context in
+                        Text(contextLabel(context)).tag(Optional(context))
+                    }
                 }
-                Text(L10n.text("Context range: 512 to \(maximumContext.formatted(.number.locale(L10n.locale))) tokens"))
+                Text(L10n.text("Maximum context: \(maximumContext.formatted(.number.locale(L10n.locale))) tokens"))
                     .desktopUIFont(.caption)
                     .foregroundStyle(.secondary)
-                Toggle(L10n.text("Keep loaded after use"), isOn: $keepLoaded)
                 Button(L10n.text("Save model settings")) {
-                    guard let contextLength else { return }
                     Task {
                         _ = await workspace.configureLocalModel(
-                            id: model.id, contextLength: contextLength, keepLoaded: keepLoaded
+                            id: model.id, contextLength: selectedContext, useDefaultContext: selectedContext == nil
                         )
                     }
                 }
                 .buttonStyle(.bordered)
-                .disabled(contextLength == nil || workspace.isWorking ||
-                          (contextLength == model.contextLength && keepLoaded == (model.keepLoaded ?? false)))
+                .disabled(workspace.isWorking || selectedContext == model.contextLength)
             }
             .padding(.top, 8)
         }
         .onChange(of: model.contextLength) { previous, updated in
-            let fallback = min(32_768, maximumContext)
-            if customContext == String(previous ?? fallback) {
-                customContext = String(updated ?? fallback)
-            }
-        }
-        .onChange(of: model.keepLoaded) { previous, updated in
-            if keepLoaded == (previous ?? false) {
-                keepLoaded = updated ?? false
-            }
+            if selectedContext == previous { selectedContext = updated }
         }
     }
 }
@@ -248,7 +243,7 @@ extension LocalModelVariant {
 private extension LocalModelReference {
     var displayLabel: String {
         let role: String = switch kind {
-        case .secretary: L10n.text("Secretary")
+        case .automation: L10n.text("Local automation model")
         case .review: L10n.text("Local review model")
         case .conversation: L10n.text("Conversation")
         case .task: L10n.text("Task")

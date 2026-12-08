@@ -149,15 +149,8 @@ actor ToolkitFeedMonitor {
             switch outcome {
             case .success(let entries):
                 updated.lastError = nil
-                let count = updated.accept(entries)
+                _ = updated.accept(entries)
                 updated.hasBaseline = true
-                if count > 0, let thread = state.app.threads.firstIndex(where: { $0.role == .secretary }) {
-                    // External page and entry text stay in Toolkit data.
-                    let notice = source.kind == .page
-                        ? "A monitored web page changed. Open Toolkit to view the source."
-                        : "A monitored feed has new entries. Open Toolkit to view them."
-                    state.app.threads[thread].messages.append(Message(notice, role: .system, notificationKind: .sourceUpdate))
-                }
             case .failure(let error):
                 updated.lastError = error.rawValue
             }

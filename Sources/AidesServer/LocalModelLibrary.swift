@@ -271,7 +271,7 @@ actor LocalModelLibrary {
         } else {
             state.app.models.append(ModelProfile(
                 name: "\(artifact.modelName) · \(variant.name)", kind: .mlx, endpoint: "", model: variant.id,
-                supportsVision: variant.acceptsImages, downloadAvailable: true, contextLength: min(32_768, variant.contextLength)
+                supportsVision: variant.acceptsImages, downloadAvailable: true
             ))
         }
     }
@@ -281,7 +281,7 @@ actor LocalModelLibrary {
         guard !ids.isEmpty else { return [] }
         func matches(_ id: UUID?) -> Bool { id.map(ids.contains) == true }
         var references: [LocalModelReference] = []
-        if matches(state.app.settings.defaultModelID) { references.append(LocalModelReference(.secretary)) }
+        if matches(state.app.settings.defaultModelID) { references.append(LocalModelReference(.automation)) }
         if matches(state.app.settings.reviewModelID) { references.append(LocalModelReference(.review)) }
         references += state.app.threads.filter { $0.archivedAt == nil && matches($0.modelID) }
             .map { LocalModelReference(.conversation, title: $0.title) }
@@ -297,7 +297,7 @@ actor LocalModelLibrary {
 
     private static func referenceLabel(_ reference: LocalModelReference) -> String {
         switch reference.kind {
-        case .secretary: "Secretary"
+        case .automation: "Local automation model"
         case .review: "Local review"
         case .conversation, .task, .schedule, .computer: reference.title ?? reference.kind.rawValue
         }

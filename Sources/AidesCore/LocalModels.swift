@@ -29,6 +29,10 @@ public struct LocalModelVariant: Codable, Identifiable, Sendable {
     public let memoryBytes: Int64?
     public let contextLength: Int
 
+    public static func defaultContextLength(maximum: Int) -> Int { min(65_536, maximum) }
+
+    public var defaultContextLength: Int { Self.defaultContextLength(maximum: contextLength) }
+
     public init(
         id: String, name: String, repository: String, sizeBytes: Int64,
         acceptsImages: Bool, memoryBytes: Int64?, contextLength: Int
@@ -48,7 +52,8 @@ public enum LocalModelInstallStatus: String, Codable, Sendable {
 }
 
 public enum LocalModelReferenceKind: String, Codable, Sendable {
-    case secretary, review, conversation, task, schedule, computer
+    case automation = "secretary" // Keep the existing wire value for paired clients.
+    case review, conversation, task, schedule, computer
 }
 
 public struct LocalModelReference: Hashable, Codable, Sendable {

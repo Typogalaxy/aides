@@ -28,6 +28,7 @@ struct LocalModelMigrationTests {
         let draft = Message("Existing conversation", role: .user)
         let store = try StateStore(directory: host.directory, defaultState: ServerState())
         let expected = try await store.update { state -> (UUID, UUID, UUID, UUID) in
+            state.app.threads = [Conversation(title: "Secretary", role: .secretary)]
             let thread = state.app.threads[0].id
             let project = Project(name: "Preserved project", directory: nil)
             state.app.projects.append(project)
@@ -56,6 +57,8 @@ struct LocalModelMigrationTests {
         let migrated = try await AidesService(host: host)
         let snapshot = await migrated.store.snapshot()
         #expect(snapshot.app.threads[0].messages.first?.id == draft.id)
+        #expect(snapshot.app.threads[0].role == .task)
+        #expect(snapshot.app.schedules.first?.threadID == snapshot.app.threads[0].id)
         #expect(snapshot.app.threads[0].modelID == old.id)
         #expect(snapshot.app.projects.first?.id == expected.0)
         #expect(snapshot.app.schedules.first?.id == expected.1)

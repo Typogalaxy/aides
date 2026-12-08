@@ -207,19 +207,17 @@ struct ChatView: View {
             } label: {
                 Label(L10n.text("Assign task"), systemImage: "arrow.turn.down.right")
             }
-            if conversation.role != .secretary {
-                Button {
-                    showsArchive = true
-                } label: {
-                    if inMenu {
-                        Label(L10n.text("Archive conversation"), systemImage: "archivebox")
-                    } else {
-                        Image(systemName: "archivebox")
-                    }
+            Button {
+                showsArchive = true
+            } label: {
+                if inMenu {
+                    Label(L10n.text("Archive conversation"), systemImage: "archivebox")
+                } else {
+                    Image(systemName: "archivebox")
                 }
-                .help(L10n.text("Archive conversation"))
-                .accessibilityLabel(L10n.text("Archive conversation"))
             }
+            .help(L10n.text("Archive conversation"))
+            .accessibilityLabel(L10n.text("Archive conversation"))
         }
     }
 
@@ -413,8 +411,7 @@ struct ChatView: View {
     }
 
     private var showsComposerSelections: Bool {
-        workspace.appshots.draft == nil && selectedModel?.kind.isLocal == true &&
-            (!workspace.fileRelay.manifest.grants.isEmpty || conversation.role != .secretary)
+        workspace.appshots.draft == nil && selectedModel?.kind.isLocal == true
     }
 
     @ViewBuilder
@@ -430,8 +427,7 @@ struct ChatView: View {
                 if folder != nil { toolkitMailAccountID = nil }
             }
         }
-        if conversation.role != .secretary, workspace.appshots.draft == nil,
-           selectedModel?.kind.isLocal == true {
+        if workspace.appshots.draft == nil, selectedModel?.kind.isLocal == true {
             ToolkitMailAccountPicker(
                 workspace: workspace, selection: $toolkitMailAccountID, label: L10n.text("Mail draft…")
             )

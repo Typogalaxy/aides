@@ -310,7 +310,9 @@ def exercise(server):
     path = Path(project["directory"])
     require(path.is_dir() and path.resolve().is_relative_to(server.data.resolve()), "Project directory was not isolated")
     project_thread = find(state["threads"], role="project", projectID=project["id"])["id"]
-    secretary = find(state["threads"], role="secretary")["id"]
+    require(all(thread["role"] != "secretary" for thread in state["threads"]), "A built-in Secretary was created")
+    state = client.post("/threads", {"title": "Fixture chat", "role": "task"})
+    conversation = find(state["threads"], title="Fixture chat")["id"]
     state = client.post("/threads", {"title": "Fixture follow-up", "role": "task", "projectID": project["id"]})
     follow_up = find(state["threads"], title="Fixture follow-up")
     require(follow_up["projectID"] == project["id"], "Task thread lost its project")
@@ -319,8 +321,8 @@ def exercise(server):
 
     mock = add_model(client, "Mock A", "mock", "mock-a")
     require(client.state()["settings"]["defaultModelID"] == mock, "First local model was not selected as default")
-    client.post(f"/threads/{secretary}/messages", {"text": "Start an isolated smoke test."})
-    wait_for_reply(client, secretary, "Test model received: Start an isolated smoke test.")
+    client.post(f"/threads/{conversation}/messages", {"text": "Start an isolated smoke test.", "modelID": mock})
+    wait_for_reply(client, conversation, "Test model received: Start an isolated smoke test.")
     print("PASS project threads, revision sync, and offline mock reply")
 
     scope = "project:" + project["id"].lower()
@@ -348,13 +350,13 @@ def exercise(server):
     pinned = find(state["tasks"], title="Pinned analysis")
     require(pinned["status"] == "scheduled" and pinned["modelID"] == mock, "Future task was not created and pinned")
     client.post("/schedules", {
-        "title": "Fixture reminder", "threadID": secretary, "kind": "reminder",
+        "title": "Fixture reminder", "threadID": conversation, "kind": "reminder",
         "repeatRule": "once", "timeZone": "Australia/Melbourne", "firstRun": due,
     })
     client.post("/settings", {"defaultModelID": other, "preference": "Use short replies."})
     task = wait_for_task(client, pinned["id"], "completed")
     require(task["modelID"] == mock, "Changing the default model repinned an existing task")
-    wait_for_reply(client, secretary, "Fixture reminder")
+    wait_for_reply(client, conversation, "Fixture reminder")
     print("PASS model selection and inheritance, delayed task pinning and scheduled reminder")
 
     exercise_toolkit_writes(client)

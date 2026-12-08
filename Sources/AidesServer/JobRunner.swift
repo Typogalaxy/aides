@@ -169,6 +169,8 @@ actor JobRunner {
         } catch let error as ModelExecutionError {
             let status: WorkStatus = [.rateLimited, .unavailable, .unauthorized].contains(error) ? .waiting : .failed
             try? await finish(work, status: status, error: error.errorDescription)
+        } catch MLXRuntimeError.contextExceeded {
+            try? await finish(work, status: .failed, error: MLXRuntimeError.contextExceeded.errorDescription)
         } catch {
             try? await finish(work, status: .waiting, error: (error as? StorageError)?.errorDescription ??
                               (error as? MLXRuntimeError)?.errorDescription ?? "The task could not complete.")
@@ -252,6 +254,7 @@ actor JobRunner {
 
         var system = "You are Aides. Be precise, label assumptions, and never claim an action has happened unless you have evidence."
         var messages = cloudHistory + [ModelMessage(role: .user, text: input)]
+        var discardableHistoryCount = 0
         if model.kind.isLocal, codePrompt == nil, let thread = snapshot.app.threads.first(where: { $0.id == work.threadID }) {
             let replyTo = snapshot.replyMessages[work.id]
             let context = ContextBuilder.build(
@@ -259,9 +262,6 @@ actor JobRunner {
                 records: snapshot.memory, preference: snapshot.app.settings.preference
             )
             system += "\n" + context.notes
-            if work.kind == .conversation && thread.role == .secretary {
-                system += "\n" + SecretaryResponse.instructions()
-            }
 
             let history = context.recentMessages.compactMap { message -> ModelMessage? in
                 switch message.role {
@@ -271,6 +271,7 @@ actor JobRunner {
                 }
             }
             messages = work.kind == .conversation && !history.isEmpty ? history : history + messages
+            if work.kind == .conversation { discardableHistoryCount = max(0, history.count - 1) }
         }
         if model.kind.isLocal, let grant = work.toolkitGrant,
            let folder = AidesService.activeToolkitFolder(for: grant, in: snapshot) {
@@ -357,7 +358,8 @@ actor JobRunner {
         let request = ModelRequest(
             provider: provider, endpoint: endpoint, model: activeModel.model, apiKey: key,
             system: system, messages: messages, maxOutputTokens: codePrompt == nil ? 2_048 : 16_384,
-            cloudMethod: connection?.method, requiresCompleteOutput: codePrompt != nil
+            cloudMethod: connection?.method, requiresCompleteOutput: codePrompt != nil,
+            discardableHistoryCount: discardableHistoryCount
         )
         guard work.kind == .conversation, let threadID = work.threadID,
               let origin = snapshot.replyMessages[work.id] else {
@@ -372,10 +374,7 @@ actor JobRunner {
 
         replyDraft = ReplyDraft(
             id: work.id, threadID: threadID, originMessageID: origin,
-            allowsStructuredReply: provider.isLocal && (
-                snapshot.app.threads.first(where: { $0.id == threadID })?.role == .secretary
-                    || work.toolkitGrant != nil || work.toolkitMailGrant != nil
-            )
+            allowsStructuredReply: provider.isLocal && (work.toolkitGrant != nil || work.toolkitMailGrant != nil)
         )
         if provider == .mlx {
             let client = self.client
@@ -437,13 +436,11 @@ actor JobRunner {
                     state.app.metrics.outputTokens += output.outputTokens ?? 0
                     state.app.metrics.networkBytes += output.networkBytes
                 }
-                let threadRole = state.app.threads.first(where: { $0.id == work.threadID })?.role
                 let folder = work.toolkitGrant.flatMap { AidesService.activeToolkitFolder(for: $0, in: state) }
                 let isLocal = state.app.models.first(where: { $0.id == work.modelID })?.kind.isLocal == true
-                let canSuggestSchedule = isLocal && work.kind == .conversation && threadRole == .secretary
-                let reply = canSuggestSchedule || work.toolkitGrant != nil || work.toolkitMailGrant != nil
-                    ? SecretaryResponse.parse(output.text)
-                    : SecretaryResponse(text: output.text, schedule: nil)
+                let reply = isLocal && (work.toolkitGrant != nil || work.toolkitMailGrant != nil)
+                    ? ToolkitChatReply.parse(output.text)
+                    : ToolkitChatReply(text: output.text)
                 let suggestion = isLocal ? ToolkitSuggestions.validProposal(reply.toolkit, for: folder) : nil
                 let mail = isLocal ? ToolkitMailSuggestions.validProposal(reply.mailDraft, for: work.toolkitMailGrant, in: state) : nil
                 state.app.tasks[index].toolkitSuggestion = suggestion
@@ -453,7 +450,6 @@ actor JobRunner {
                    let i = state.app.threads.firstIndex(where: { $0.id == work.threadID }) {
                     let message = Message(
                         reply.text, role: .assistant,
-                        scheduleSuggestion: canSuggestSchedule && suggestion == nil && mail == nil ? reply.schedule : nil,
                         toolkitSuggestion: suggestion, toolkitMailSuggestion: mail,
                         notificationKind: work.kind == .reminder ? .reminder : nil,
                         id: work.kind == .conversation ? work.id : UUID()
@@ -487,7 +483,9 @@ actor JobRunner {
                 var baselines = state.watchedProjects ?? [:]
                 baselines[project.id] = observation
                 state.watchedProjects = baselines
-                guard let previous, let index = state.app.threads.firstIndex(where: { $0.role == .secretary }) else { return }
+                guard let previous, let index = state.app.threads.lastIndex(where: {
+                    $0.projectID == project.id && $0.archivedAt == nil
+                }) else { return }
                 let delta = ProjectFileWatcher.changes(from: previous, to: observation, limit: 8)
                 guard delta.total > 0 else { return }
                 let names = (delta.created.map { "Added: " + $0 } +

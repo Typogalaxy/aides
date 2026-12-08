@@ -201,7 +201,7 @@ struct WorkspaceView: View {
             guard id != nil else { return }
             page = .conversations
             if workspace.state.threads.first(where: { $0.id == conversationID })?.archivedAt != nil {
-                conversationID = workspace.state.threads.first { $0.role == .secretary }?.id
+                conversationID = workspace.state.threads.last { $0.archivedAt == nil }?.id
             }
         }
     }
@@ -209,7 +209,7 @@ struct WorkspaceView: View {
     private func selectConversation(from ids: [UUID]) {
         guard workspace.isConnected else { return }
         if conversationID.map(ids.contains) != true {
-            conversationID = workspace.state.threads.first { $0.role == .secretary }?.id ?? ids.first
+            conversationID = workspace.state.threads.last { $0.archivedAt == nil }?.id
         }
         if let conversationID, !unconnectedDraft.isEmpty {
             if drafts[conversationID, default: ""].isEmpty { drafts[conversationID] = unconnectedDraft }

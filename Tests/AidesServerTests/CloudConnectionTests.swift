@@ -35,7 +35,8 @@ import Testing
             _ = try await service.enableCloudConnection(other.id, deviceID: first)
             let current = try await service.enableCloudConnection(standard.id, deviceID: first)
             let standardModel = try #require(current.conversationModels.first { $0.connectionID == standard.id })
-            let dialog = try #require(current.threads.first)
+            let created = try await service.createThread(.init(title: "Fixture chat", role: .task, projectID: nil))
+            let dialog = try #require(created.threads.first)
             _ = try await service.selectConversationModel(standardModel.id, in: dialog.id, deviceID: first)
 
             await #expect(throws: (any Error).self) {
@@ -153,6 +154,7 @@ import Testing
         let oldStore = try StateStore(directory: host.directory, defaultState: ServerState())
         try host.saveAPIKey("legacy-key", for: model.id)
         try await oldStore.update { state in
+            state.app.threads = [Conversation(title: "Saved chat", role: .task)]
             state.app.threads[0].modelID = model.id
             state.app.threads[0].messages.append(Message("Saved conversation", role: .user))
             state.app.models = [model, oldCLI]

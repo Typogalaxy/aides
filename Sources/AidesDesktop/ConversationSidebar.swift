@@ -73,9 +73,6 @@ struct ConversationSidebar: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 11) {
                     if searchText.isEmpty {
-                        ForEach(active.filter { $0.role == .secretary }) { conversation in
-                            conversationRow(conversation)
-                        }
                         if !visibleProjects.isEmpty {
                             sidebarSection(L10n.text("Projects")) {
                                 ForEach(visibleProjects) { project in
@@ -85,7 +82,7 @@ struct ConversationSidebar: View {
                         }
                         let projectIDs = Set(visibleProjects.map(\.id))
                         let looseConversations = active.reversed().filter {
-                            $0.role != .secretary && !($0.projectID.map(projectIDs.contains) ?? false)
+                            !($0.projectID.map(projectIDs.contains) ?? false)
                         }
                         if !looseConversations.isEmpty {
                             sidebarSection(L10n.text("Conversations")) {
@@ -144,7 +141,7 @@ struct ConversationSidebar: View {
     }
 
     private func recentConversations(in active: [Conversation]) -> [Conversation] {
-        Array(active.filter { $0.role != .secretary && !$0.messages.isEmpty }
+        Array(active.filter { !$0.messages.isEmpty }
             .sorted { ($0.messages.last?.createdAt ?? .distantPast) > ($1.messages.last?.createdAt ?? .distantPast) }
             .prefix(6))
     }

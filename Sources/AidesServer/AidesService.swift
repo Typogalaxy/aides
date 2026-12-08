@@ -47,6 +47,14 @@ struct AidesService: Sendable {
                 state.revise()
             }
         }
+        let beforeRetirement = await store.snapshot()
+        if beforeRetirement.app.threads.contains(where: { $0.role == .secretary }) ||
+            beforeRetirement.app.models.contains(where: { $0.kind == .mlx && $0.keepLoaded == true }) {
+            try await store.update { state in
+                state.retireSecretary()
+                state.revise()
+            }
+        }
         try await localModels.restoreProfiles()
         let snapshot = await store.snapshot()
         let recoveringTasks = snapshot.app.tasks.contains { work in
@@ -90,7 +98,6 @@ struct AidesService: Sendable {
     }
 
     func start() async {
-        await updateResidentModel(await store.snapshot().app)
         async let polling: Void = feeds.start()
         async let computerPolling: Void = computer.start()
         async let mailPolling: Void = runToolkitMailWatches()
@@ -165,7 +172,7 @@ struct AidesService: Sendable {
         let title = try Self.required(input.title, max: 120)
         return try await change { state in
             try Self.requireProject(input.projectID, in: state)
-            guard input.role != .secretary else { throw Abort(.badRequest, reason: "There is already one secretary.") }
+            guard input.role != .secretary else { throw Abort(.badRequest, reason: "Create a regular conversation instead.") }
             state.app.threads.append(Conversation(title: title, role: input.role, projectID: input.projectID))
         }
     }
@@ -173,7 +180,7 @@ struct AidesService: Sendable {
     func archive(id: UUID, report: String) async throws -> AppState {
         let report = try Self.required(report, max: 3_000)
         return try await change { state in
-            guard let index = state.app.threads.firstIndex(where: { $0.id == id }), state.app.threads[index].role != .secretary else {
+            guard let index = state.app.threads.firstIndex(where: { $0.id == id }) else {
                 throw Abort(.notFound)
             }
             guard !state.app.tasks.contains(where: { $0.threadID == id && !$0.status.isTerminal }),
@@ -375,17 +382,13 @@ struct AidesService: Sendable {
         let result = try await change { state in
             if let id = input.defaultModelID, id != state.app.settings.defaultModelID {
                 guard let index = state.app.models.firstIndex(where: { $0.id == id && $0.kind.isLocal && $0.canRun }) else {
-                    throw Abort(.badRequest, reason: "The secretary’s default model must be local.")
+                    throw Abort(.badRequest, reason: "The automation model must be local.")
                 }
                 if let previous = state.app.models.first(where: {
                     $0.id == state.app.settings.defaultModelID && $0.needsMLXReplacement
                 }), let contextMaximum, state.app.models[index].kind == .mlx {
                     if let context = previous.contextLength, context <= contextMaximum, state.app.models[index].contextLength == nil {
                         state.app.models[index].contextLength = context
-                    }
-                    if state.app.models[index].keepLoaded == nil,
-                       !state.app.models.contains(where: { $0.supportsLocalFiles && $0.keepLoaded == true }) {
-                        state.app.models[index].keepLoaded = previous.keepLoaded
                     }
                 }
                 state.app.settings.defaultModelID = id
@@ -404,7 +407,6 @@ struct AidesService: Sendable {
                 state.app.settings.preferenceRevision += 1
             }
         }
-        if input.defaultModelID != nil { await updateResidentModel(result) }
         return result
     }
 

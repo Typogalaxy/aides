@@ -81,6 +81,11 @@ def send(owner, thread, model, text, **inputs):
     return state["tasks"][-1]["id"]
 
 
+def create_chat(client):
+    state = client.post("/threads", {"title": "Local chat fixture", "role": "task"})
+    return find(state["threads"], title="Local chat fixture")["id"]
+
+
 def task_with_status(client, identifier, status, timeout=120):
     def ready():
         item = find(client.state()["tasks"], id=identifier)
@@ -164,7 +169,8 @@ def exercise(binary, root, catalog_only, vision_cache):
                     "The image-capable model was lost on restart")
             print("PASS real download and model selection across paired clients and server restart")
             return
-        thread = find(owner.state()["threads"], role="secretary")["id"]
+        require(not owner.state()["threads"], "A new workspace already contains a conversation")
+        thread = create_chat(owner)
         owner.post("/settings", {"defaultModelID": text["id"]})
         server.stop()
 
@@ -193,7 +199,7 @@ def exercise(binary, root, catalog_only, vision_cache):
         server.stop()
 
 
-def exercise_residency(binary, root, verified_cache, variant):
+def exercise_context(binary, root, verified_cache, variant):
     target = root / "weights"
     clone_verified_model(verified_cache, target, variant)
     server = IsolatedServer(binary, root)
@@ -201,36 +207,34 @@ def exercise_residency(binary, root, verified_cache, variant):
     server.command_prefix = OFFLINE
     code = server.invite()
     try:
-        login = server.start().post("/pair", {"code": code, "name": "Studio residency fixture"})
+        login = server.start().post("/pair", {"code": code, "name": "Studio context fixture"})
         client = Client(server.port, login["token"])
         model = find(client.state()["models"], kind="mlx", model=variant)
         require(model and model["downloadAvailable"], "The verified snapshot did not become selectable")
         model_id = model["id"]
         client.post("/settings", {"defaultModelID": model_id})
-        client.post("/local-models/profile", {"id": model_id, "contextLength": 32_768, "keepLoaded": True})
-        wait_for(lambda: installation(client, variant)["loaded"], "Secretary's model did not prewarm", timeout=180)
+        maximum = installation(client, variant)["variant"]["contextLength"]
+        require(model.get("contextLength") is None, "A new model does not follow its catalog default")
+        client.post("/local-models/profile", {"id": model_id, "contextLength": maximum}, status=200)
+        client.post("/local-models/profile", {"id": model_id, "contextLength": maximum + 1}, status=400)
         server.stop()
         server.start()
-        wait_for(lambda: installation(client, variant)["loaded"], "Secretary did not prewarm after restart", timeout=180)
         cfg = find(client.state()["models"], id=model_id)
-        require(cfg["contextLength"] == 32_768 and cfg["keepLoaded"], "The 32K resident configuration did not persist")
-        thread = find(client.state()["threads"], role="secretary")["id"]
-        started = time.monotonic()
-        task = send(client, thread, model_id, "What is two plus two? Answer in one short sentence.")
-        require(task_with_status(client, task, "completed", timeout=240).get("result"), "The resident model reply was empty")
-        print(f"PASS {variant} replied offline with 32K configured in {time.monotonic() - started:.1f}s")
+        require(cfg["contextLength"] == maximum and not installation(client, variant)["loaded"],
+                "The explicit setting did not persist or the model loaded at startup")
+        result = client.post("/local-models/profile", {"id": model_id, "useDefaultContext": True})
+        require(find(result["models"], id=model_id).get("contextLength") is None, "Reset did not restore the default")
+        thread = create_chat(client)
         if variant == "qwen4-35b-a3b-8bit":
             before = client.state()["metrics"]["inputTokens"]
-            passage = "The field's access word is orchid.\n" + " A brown fox crosses a quiet field before dawn." * 3_140
+            passage = "The field's access word is orchid.\n" + " 1,2,3,4,5,6,7,8,9,0." * 2_700
             task = send(client, thread, model_id, passage + "\nWhat is the field's access word? Answer in one word.")
             result = task_with_status(client, task, "completed", timeout=240).get("result") or ""
             tokens = client.state()["metrics"]["inputTokens"] - before
-            require(30_000 <= tokens < 32_768 and "orchid" in result.casefold(),
-                    f"Qwen4 did not answer correctly from a near-32K prompt ({tokens:,} input tokens)")
-            print(f"PASS Qwen4 processed {tokens:,} input tokens through the offline App Server")
-        time.sleep(125)
-        require(installation(client, variant)["loaded"], "Secretary's resident model unloaded during idle")
-        print("PASS Secretary prewarms after restart and remains loaded past the idle-unload interval")
+            require(50_000 <= tokens < 65_536 and "orchid" in result.casefold(),
+                    f"Qwen4 did not answer correctly from a long prompt ({tokens:,} input tokens)")
+            print(f"PASS Qwen4 processed {tokens:,} input tokens offline with the default window")
+        print("PASS custom context survives restart, reset restores default, and models load on demand")
     finally:
         server.stop()
 
@@ -239,18 +243,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--catalog-only", action="store_true")
-    parser.add_argument("--resident-cache", type=Path, help="An isolated, verified App Server cache for the residency run")
-    parser.add_argument("--resident-variant", help="The installed catalog variant to use for the residency run")
+    parser.add_argument("--context-cache", type=Path, help="An isolated, verified App Server cache for the context run")
+    parser.add_argument("--context-variant", help="The installed catalog variant to use for the context run")
     parser.add_argument("--vision-cache", type=Path, help="Reuse an isolated, verified vision snapshot")
     options = parser.parse_args()
-    if bool(options.resident_cache) != bool(options.resident_variant):
-        parser.error("--resident-cache and --resident-variant must be used together")
+    if bool(options.context_cache) != bool(options.context_variant):
+        parser.error("--context-cache and --context-variant must be used together")
     if not options.catalog_only:
         subprocess.run([str(options.binary.resolve()), "mlx-smoke"], check=True)
     with tempfile.TemporaryDirectory(prefix="aides-mlx-smoke-") as temporary:
         root = Path(temporary).resolve()
-        if options.resident_cache:
-            exercise_residency(options.binary.resolve(), root, options.resident_cache.resolve(), options.resident_variant)
+        if options.context_cache:
+            exercise_context(options.binary.resolve(), root, options.context_cache.resolve(), options.context_variant)
         else:
             exercise(options.binary.resolve(), root, options.catalog_only,
                      options.vision_cache.resolve() if options.vision_cache else None)

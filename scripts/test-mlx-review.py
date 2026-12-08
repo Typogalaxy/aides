@@ -87,8 +87,8 @@ def exercise(binary, weights, fixture, check_idle):
         require(row and row["status"] == "downloaded" and not loaded(), "The verified model did not register as unloaded")
         model = find(owner.state()["models"], kind="mlx", model=TEXT)
         owner.post("/settings", {"defaultModelID": model["id"], "reviewModelID": model["id"]})
-        owner.post("/local-models/profile", {"id": model["id"], "contextLength": 32768, "keepLoaded": True})
-        wait_for(loaded, "MLX did not preload the resident Secretary model", timeout=90)
+        owner.post("/local-models/profile", {"id": model["id"], "contextLength": 32_768})
+        require(not loaded(), "Saving the model profile unexpectedly loaded the model")
 
         project = find(owner.post("/projects", {"name": "review fixture"})["projects"], name="review fixture")
         note = Path(project["directory"]) / "README.txt"
@@ -99,10 +99,9 @@ def exercise(binary, weights, fixture, check_idle):
         profile = '(version 1) (allow default) (deny network-outbound) (allow network-outbound (remote ip "localhost:*"))'
         server.command_prefix = ["/usr/bin/sandbox-exec", "-p", profile]
         server.start()
-        wait_for(loaded, "The resident Secretary model did not reload offline", timeout=90)
         restored = find(owner.state()["models"], id=model["id"])
-        require(restored["contextLength"] == 32768 and restored["keepLoaded"], "Resident profile settings did not persist")
-        print("PASS native Secretary preloads and retains its 32K setting after offline restart")
+        require(restored["contextLength"] == 32_768 and not loaded(), "The model profile did not restart on demand")
+        print("PASS local review model retains its context setting and loads on demand")
 
         status, reason = apply(owner, unsafe, note.name)
         require(status == 403 and "blocked this action" in reason, f"Expected a valid MLX rejection, got {status} {reason}")
@@ -119,7 +118,6 @@ def exercise(binary, weights, fixture, check_idle):
             print("The small review model also declined the benign replacement")
 
         if check_idle:
-            owner.post("/local-models/profile", {"id": model["id"], "keepLoaded": False})
             require(loaded(), "The model unloaded before its idle timeout")
             wait_for(lambda: not loaded(), "The unpinned model never unloaded", timeout=135)
             print("PASS unpinned native MLX model unloads when idle")

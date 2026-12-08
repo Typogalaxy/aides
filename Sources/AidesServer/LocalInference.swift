@@ -13,8 +13,8 @@ extension LocalModelLibrary {
         return try await withInstalled(variantID: profile.model) { directory, variant in
             let location = MLXModelLocation(
                 modelID: variant.id, directory: directory, supportsImages: variant.acceptsImages,
-                weightBytes: variant.sizeBytes, contextLength: profile.contextLength ?? min(32_768, variant.contextLength),
-                keepLoaded: profile.keepLoaded == true
+                weightBytes: variant.sizeBytes, contextLength: profile.contextLength ?? variant.defaultContextLength,
+                keepLoaded: false
             )
             return try await perform(location)
         }
@@ -31,38 +31,28 @@ extension AidesService {
         if let limit = input.contextLength, !(512...variant.contextLength).contains(limit) {
             throw Abort(.badRequest, reason: "The requested context length is outside this model’s supported range.")
         }
+        if input.contextLength != nil || input.useDefaultContext == true {
+            var proposed = profile
+            proposed.contextLength = input.useDefaultContext == true ? nil : input.contextLength
+            do {
+                try await localModels.withModel(proposed) { try await MLXRuntime.shared.checkMemory(for: $0) }
+            } catch let error as MLXRuntimeError {
+                throw Abort(.badRequest, reason: error.localizedDescription)
+            }
+        }
         let result = try await change { state in
             guard let index = state.app.models.firstIndex(where: { $0.id == input.id && $0.supportsLocalFiles }) else {
                 throw Abort(.notFound, reason: "The MLX model is unavailable.")
             }
-            if let limit = input.contextLength { state.app.models[index].contextLength = limit }
-            if let keepLoaded = input.keepLoaded {
-                state.app.models[index].keepLoaded = keepLoaded
-                if keepLoaded {
-                    for other in state.app.models.indices where other != index && state.app.models[other].keepLoaded == true {
-                        state.app.models[other].keepLoaded = false
-                    }
-                }
-            }
+            if input.useDefaultContext == true { state.app.models[index].contextLength = nil }
+            else if let limit = input.contextLength { state.app.models[index].contextLength = limit }
         }
-        await updateResidentModel(result)
         return result
-    }
-
-    func updateResidentModel(_ state: AppState) async {
-        let resident = state.models.first { $0.supportsLocalFiles && $0.keepLoaded == true }
-        await MLXRuntime.shared.retainOnlyResidentModel(modelID: resident?.model)
-        if let resident {
-            let library = localModels
-            Task {
-                try? await library.withModel(resident) { try await MLXRuntime.shared.warm($0) }
-            }
-        }
     }
 }
 
 struct LocalModelProfileChange: Decodable {
     let id: UUID
     let contextLength: Int?
-    let keepLoaded: Bool?
+    let useDefaultContext: Bool?
 }

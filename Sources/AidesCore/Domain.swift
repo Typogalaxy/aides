@@ -71,7 +71,7 @@ public struct ReplyPreviewUpdate: Codable, Sendable {
 public struct Conversation: Codable, Identifiable, Sendable {
     public let id: UUID
     public let title: String
-    public let role: ConversationRole
+    public var role: ConversationRole
     public let projectID: UUID?
     public var messages: [Message]
     public var modelID: UUID?
@@ -271,9 +271,7 @@ public struct UsageMetrics: Codable, Sendable {
 
 public struct AppState: Codable, Sendable {
     public var revision: Int = 0
-    public var threads: [Conversation] = [
-        Conversation(title: "Secretary", role: .secretary)
-    ]
+    public var threads: [Conversation] = []
     public var projects: [Project] = []
     public var tasks: [WorkItem] = []
     public var models: [ModelProfile] = []
