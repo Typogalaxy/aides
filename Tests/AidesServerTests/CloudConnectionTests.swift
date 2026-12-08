@@ -2,6 +2,7 @@ import AidesCore
 import AidesExecution
 import Foundation
 import Testing
+import Vapor
 @testable import AidesServer
 
 @Suite struct CloudConnectionTests {
@@ -38,6 +39,23 @@ import Testing
             let created = try await service.createThread(.init(title: "Fixture chat", role: .task, projectID: nil))
             let dialog = try #require(created.threads.first)
             _ = try await service.selectConversationModel(standardModel.id, in: dialog.id, deviceID: first)
+            let rejectedMessages: [(String, Bool, HTTPResponseStatus)] = [
+                ("Unapproved cloud message", false, .forbidden),
+                ("sk-proj-" + String(repeating: "A", count: 24), true, .badRequest),
+            ]
+            for (text, approveCloud, expected) in rejectedMessages {
+                let input = NewMessage(text: text, modelID: standardModel.id, approveCloud: approveCloud,
+                                       computerObservation: nil, attachments: nil, toolkitResourceID: nil, toolkitMailAccountID: nil)
+                do {
+                    _ = try await service.message(in: dialog.id, input: input, deviceID: first)
+                    Issue.record("An unapproved or sensitive cloud message was queued.")
+                } catch let error as Abort {
+                    #expect(error.status == expected)
+                }
+            }
+            let guarded = await service.store.snapshot().app
+            #expect(guarded.threads.first?.messages.isEmpty == true)
+            #expect(guarded.tasks.isEmpty)
 
             await #expect(throws: (any Error).self) {
                 try await service.saveCloudKey(.init(apiKey: "valid-key", replace: false), method: .qwenKey, deviceID: second)

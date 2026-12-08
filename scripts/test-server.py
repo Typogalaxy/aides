@@ -76,6 +76,7 @@ class IsolatedServer:
     def __init__(self, binary, temporary):
         self.binary = binary
         self.data = temporary / "data"
+        self.log_path = temporary / "server.log"
         self.environment = {
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             "AIDES_DATA_DIR": str(self.data),
@@ -97,28 +98,37 @@ class IsolatedServer:
     def invite(self):
         result = subprocess.run(
             [str(self.binary), "invite"], env=self.environment, text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10,
         )
-        require(result.returncode == 0, f"Server invite command exited with status {result.returncode}")
+        require(result.returncode == 0,
+                f"Server invite command exited with status {result.returncode}\n{result.stderr[-4096:].strip()}")
         code = result.stdout.strip()
         require(re.fullmatch(r"[a-f0-9]{64}", code), "Server CLI did not issue an invitation")
         return code
 
     def start(self):
-        self.process = subprocess.Popen(
-            [*self.command_prefix, str(self.binary), "serve"], env=self.environment,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        with self.log_path.open("wb") as log:
+            self.process = subprocess.Popen(
+                [*self.command_prefix, str(self.binary), "serve"], env=self.environment,
+                stdout=log, stderr=subprocess.STDOUT,
+            )
         client = Client(self.port)
 
         def ready():
-            require(self.process.poll() is None, "Server exited before becoming ready")
+            status = self.process.poll()
+            require(status is None, f"Server exited before becoming ready (status {status})")
             try:
                 return client.request("GET", "/health").get("status") == "ok"
             except (ConnectionError, TimeoutError):
                 return False
 
-        wait_for(ready, "Server did not become ready")
+        try:
+            wait_for(ready, "Server did not become ready")
+        except SmokeFailure as error:
+            with self.log_path.open("rb") as log:
+                log.seek(max(0, self.log_path.stat().st_size - 4096))
+                output = log.read(4096).decode(errors="replace").strip()
+            raise SmokeFailure(f"{error}\n{output}") from error
         return client
 
     def stop(self):
@@ -320,6 +330,10 @@ def exercise(server):
     require(events["revision"] >= state["revision"], "Event state did not include the latest revision")
 
     mock = add_model(client, "Mock A", "mock", "mock-a")
+    client.post("/models", {
+        "name": "Old API fixture", "kind": "openAI", "model": "fixture-chat",
+        "endpoint": "https://api.openai.com/v1",
+    }, status=400)
     require(client.state()["settings"]["defaultModelID"] == mock, "First local model was not selected as default")
     client.post(f"/threads/{conversation}/messages", {"text": "Start an isolated smoke test.", "modelID": mock})
     wait_for_reply(client, conversation, "Test model received: Start an isolated smoke test.")

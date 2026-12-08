@@ -13,9 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: macos-26
-    timeout-minutes: 45
+  tests:
+    name: Swift tests and server fixtures
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    env:
+      AIDES_ENABLE_MLX: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,11 +39,23 @@ jobs:
           install -m 0755 "$binary" "$smoke_dir/AidesServer"
           codesign --force --sign - "$smoke_dir/AidesServer"
           for fixture in server toolkit-commands toolkit-local toolkit-mail toolkit-github computer-use; do
+            printf 'Running %s fixture\n' "$fixture"
             python3 -u "scripts/test-${fixture}.py" "$smoke_dir/AidesServer"
           done
+
+  arm64-dmg:
+    name: Apple Silicon build and DMG
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      AIDES_ENABLE_SPARKLE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run MLX-enabled package tests
+        run: swift test
       - name: Build development DMG, including the updater
-        env:
-          AIDES_ENABLE_SPARKLE: '1'
         run: |
           if ! xcrun --sdk macosx metal --version >/dev/null 2>&1; then
             xcodebuild -downloadComponent MetalToolchain
