@@ -77,6 +77,9 @@ notices="$contents/Resources/Licenses"
 mkdir -p "$notices"
 install -m 644 "$repo/LICENSE" "$notices/Aides.txt"
 dependencies=("$swiftpm_dir"/checkouts/*)
+if [[ -f "$repo/Vendor/mlx-swift-lm/LICENSE" ]]; then
+    dependencies+=("$repo/Vendor/mlx-swift-lm")
+fi
 if [[ -n "$framework" ]]; then
     dependencies+=("$swiftpm_dir/artifacts/sparkle/Sparkle")
 fi

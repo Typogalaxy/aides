@@ -1,5 +1,5 @@
 {
-  "originHash" : "c08f672a17da6e008a6b9236edca20c9666e703ee40db0384a0d2f3517c87e29",
+  "originHash" : "7c0e624b3ca48220bc53790f41c2a6a2c347f19fb0cc3bd03e0045d6a1b5d9e6",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -44,14 +44,6 @@
       "state" : {
         "revision" : "7ede4fd6d05f63305c1c0ebf4f8c1909a637c574",
         "version" : "0.33.0"
-      }
-    },
-    {
-      "identity" : "mlx-swift-lm",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/ml-explore/mlx-swift-lm",
-      "state" : {
-        "revision" : "c944f3c7dff879844967e737857c3d81d886331f"
       }
     },
     {
@@ -286,15 +278,6 @@
       "state" : {
         "revision" : "a18ee16b8039866fd919bdb4e8e906882d4ecc75",
         "version" : "2.13.0"
-      }
-    },
-    {
-      "identity" : "swift-syntax",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/swiftlang/swift-syntax.git",
-      "state" : {
-        "revision" : "79e4b74a295b6eb74a8b585e3a39d29e70c1dbd1",
-        "version" : "603.0.2"
       }
     },
     {
