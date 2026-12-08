@@ -46,6 +46,7 @@ public struct ModelRequest: Sendable {
     public let cloudMethod: CloudConnectionMethod?
     public let localModel: MLXModelLocation?
     public let requiresCompleteOutput: Bool
+    public let discardableHistoryCount: Int
 
     public init(
         provider: ModelProvider,
@@ -57,7 +58,8 @@ public struct ModelRequest: Sendable {
         maxOutputTokens: Int = 2_048,
         cloudMethod: CloudConnectionMethod? = nil,
         localModel: MLXModelLocation? = nil,
-        requiresCompleteOutput: Bool = false
+        requiresCompleteOutput: Bool = false,
+        discardableHistoryCount: Int = 0
     ) {
         self.provider = provider
         self.endpoint = endpoint
@@ -69,6 +71,7 @@ public struct ModelRequest: Sendable {
         self.cloudMethod = cloudMethod
         self.localModel = localModel
         self.requiresCompleteOutput = requiresCompleteOutput
+        self.discardableHistoryCount = discardableHistoryCount
     }
 
     func validate() throws {
@@ -120,7 +123,7 @@ public struct ModelRequest: Sendable {
     public func usingLocalModel(_ location: MLXModelLocation) -> Self {
         Self(provider: provider, endpoint: endpoint, model: model, apiKey: apiKey, system: system,
              messages: messages, maxOutputTokens: maxOutputTokens, cloudMethod: cloudMethod, localModel: location,
-             requiresCompleteOutput: requiresCompleteOutput)
+             requiresCompleteOutput: requiresCompleteOutput, discardableHistoryCount: discardableHistoryCount)
     }
 }
 

@@ -140,6 +140,8 @@
   "Sign in to ChatGPT before refreshing its models.": "请先登录 ChatGPT，再刷新模型列表。",
   "Stopped by the user. Check any action already in progress.": "用户已停止任务。请检查已经开始的操作。",
   "Text is too long.": "文本过长。",
+  "The model and its context exceed the available MLX memory budget.": "模型和上下文超出了服务器的 MLX 内存预算。",
+  "This message exceeds the model’s context window. Shorten it or increase the context window in Settings → Models.": "这条消息超出了模型的上下文窗口。请缩短内容，或在「设置 → 模型」中调大窗口。",
   "Text writes require a new version and, for replacements, the expected text.": "写入文本需要提供新内容。替换时还需要提供预期的原文本。",
   "That conversation belongs to a different project.": "该对话属于另一个项目。",
   "The Computer Use step budget was reached.": "电脑操作已达到步骤上限。",

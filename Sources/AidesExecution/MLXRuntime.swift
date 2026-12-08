@@ -37,6 +37,7 @@ public enum MLXRuntimeError: LocalizedError, Sendable {
     case missingModel
     case unsupportedModel
     case insufficientMemory
+    case contextExceeded
     case queueFull
     case modelInUse
 
@@ -48,6 +49,7 @@ public enum MLXRuntimeError: LocalizedError, Sendable {
         case .missingModel: "The verified MLX model could not be opened. Download it again."
         case .unsupportedModel: "This MLX model’s architecture is unsupported by the bundled runtime."
         case .insufficientMemory: "The model and its context exceed the available MLX memory budget."
+        case .contextExceeded: "This message exceeds the model’s context window. Shorten it or increase the context window in Settings → Models."
         case .queueFull: "The local inference queue is full. Try again later."
         case .modelInUse: "This MLX model is running or queued. Try again when it is idle."
         }
@@ -141,6 +143,14 @@ public actor MLXRuntime {
         #endif
     }
 
+    public func checkMemory(for location: MLXModelLocation) throws {
+        #if canImport(MLX)
+        _ = try availableForOtherModels(whileUsing: location)
+        #else
+        throw MLXRuntimeError.unavailable
+        #endif
+    }
+
     public func generate(
         _ request: ModelRequest, local: MLXModelLocation,
         onText: @escaping @Sendable (String) async -> Void
@@ -170,13 +180,27 @@ public actor MLXRuntime {
             }
             let templateOptions: [String: any Sendable]? = request.requiresCompleteOutput
                 ? ["enable_thinking": false] : nil
-            let input = try await context.processor.prepare(
+            var input = try await context.processor.prepare(
                 input: UserInput(chat: messages, additionalContext: templateOptions)
             )
+            let firstHistoryIndex = request.system == nil ? 0 : 1
+            let initialHistoryCount = min(request.discardableHistoryCount, request.messages.count - 1)
+            var historyCount = initialHistoryCount
+            let replyAllowance = min(request.maxOutputTokens, local.contextLength / 4)
+            while historyCount > 0 && input.text.tokens.size > local.contextLength - replyAllowance {
+                try Task.checkCancellation()
+                messages.remove(at: firstHistoryIndex)
+                historyCount -= 1
+                while historyCount > 0 && request.messages[initialHistoryCount - historyCount].role == .assistant {
+                    messages.remove(at: firstHistoryIndex)
+                    historyCount -= 1
+                }
+                input = try await context.processor.prepare(input: UserInput(chat: messages, additionalContext: templateOptions))
+            }
             try Task.checkCancellation()
             let promptTokens = input.text.tokens.size
             let remaining = local.contextLength - promptTokens
-            guard remaining > 0 else { throw ModelExecutionError.inputLimit }
+            guard remaining > 0 else { throw MLXRuntimeError.contextExceeded }
             let parameters = GenerateParameters(
                 maxTokens: min(request.maxOutputTokens, remaining), prefill: .init(stepSize: 512)
             )
@@ -313,19 +337,14 @@ public actor MLXRuntime {
         }
     }
 
-    private func container(for location: MLXModelLocation) async throws -> ModelContainer {
+    private func availableForOtherModels(whileUsing location: MLXModelLocation) throws -> Int64 {
         guard location.directory.isFileURL, location.weightBytes > 0,
               (1...262_144).contains(location.contextLength) else {
             throw ModelExecutionError.invalidConfiguration
         }
-        idleTasks.removeValue(forKey: location.modelID)?.cancel()
         let configurationURL = location.directory.appending(path: "config.json")
         guard let configuration = try? Data(contentsOf: configurationURL) else {
-            discard(location.modelID)
             throw MLXRuntimeError.missingModel
-        }
-        if let entry = loaded[location.modelID], entry.directory != location.directory {
-            discard(location.modelID)
         }
         let allowance = try ContextMemory.estimate(configuration, tokens: location.contextLength)
         let budget = try configureMemory()
@@ -334,7 +353,15 @@ public actor MLXRuntime {
         guard weights <= budget, allowance <= budget - weights, scratch <= budget - weights - allowance else {
             throw MLXRuntimeError.insufficientMemory
         }
-        let spaceForOthers = budget - weights - allowance - scratch
+        return budget - weights - allowance - scratch
+    }
+
+    private func container(for location: MLXModelLocation) async throws -> ModelContainer {
+        let spaceForOthers = try availableForOtherModels(whileUsing: location)
+        idleTasks.removeValue(forKey: location.modelID)?.cancel()
+        if let entry = loaded[location.modelID], entry.directory != location.directory {
+            discard(location.modelID)
+        }
         var otherWeights = loaded.reduce(Int64(0)) {
             $0 + ($1.key != location.modelID ? $1.value.weightBytes : 0)
         }
@@ -363,7 +390,7 @@ public actor MLXRuntime {
             throw MLXRuntimeError.missingModel
         }
         loaded[location.modelID] = Loaded(
-            directory: location.directory, container: model, weightBytes: weights,
+            directory: location.directory, container: model, weightBytes: location.weightBytes,
             lastUse: .now, keepLoaded: shouldKeep(location)
         )
         return model
@@ -443,8 +470,15 @@ private enum ContextMemory {
         } == true ? kinds?.filter { $0 == "full_attention" }.count ?? layers : layers
         let bytesPerElement = (text["dtype"] as? String ?? text["torch_dtype"] as? String) == "float32" ? 4 : 2
         // Two buffers, one for keys and one for values. Reserve one cache allocation block for growth.
-        return Int64(attentionLayers) * Int64(keyValueHeads) * Int64(width)
-            * Int64(tokens + 256) * Int64(bytesPerElement * 2)
+        let capacity = Int64(tokens + 256)
+        let attention = Int64(attentionLayers) * Int64(keyValueHeads) * Int64(width)
+            * capacity * Int64(bytesPerElement * 2)
+        guard let indexWidth = text["indexer_head_dim"] as? Int, (1...2_048).contains(indexWidth),
+              let ratio = text["indexer_compress_ratio"] as? Int, ratio > 0 else { return attention }
+        // Sparse attention holds raw and pooled indexer keys plus image positions.
+        let indexKeys = (capacity + capacity / Int64(ratio)) * Int64(indexWidth * bytesPerElement)
+        let imagePositions = capacity * 3 * 4
+        return attention + Int64(attentionLayers) * (indexKeys + imagePositions)
     }
 }
 #endif

@@ -92,7 +92,7 @@ enum LocalModelCatalog {
             .init(
                 id: "qwen4-35b-a3b-8bit", modelName: "Qwen4-35B-A3B", repository: "mlx-community/Qwen4-35B-A3B-8bit",
                 revision: "b53e4e4ca4baad8b669c019e3d84f5235bbc3f91", architecture: "qwen4_moe", quantizationBits: 8,
-                acceptsImages: true, contextLength: 32768, memoryBytes: 75000000000,
+                acceptsImages: true, contextLength: 131072, memoryBytes: 75000000000,
                 files: [
                     .init("chat_template.jinja", 11670, "4dada88856f447abf65ec4b2367af98e68ade2e9"),
                     .init("config.json", 75702, "3fa17c56dcd95606dff11beafa8f898542edca10"),
