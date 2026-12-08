@@ -2,7 +2,7 @@ import AidesCore
 import Foundation
 import Testing
 
-@Test func workerRunsOnlyIncludeDelegatedModelWork() throws {
+@Test func onlyInteractiveConversationRepliesCanRun() throws {
     var state = AppState()
     #expect(state.threads.isEmpty)
     let secretary = Conversation(title: "Legacy Secretary", role: .secretary)
@@ -21,7 +21,7 @@ import Testing
     ]
 
     let restored = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
-    #expect(restored.workerRuns.map(\.id) == [analysis.id, scheduledAnalysis.id, reviewer.id, proposal.id])
+    #expect(restored.tasks.filter(\.isChatReply).map(\.id) == Array(state.tasks.prefix(2)).map(\.id))
     #expect(restored.tasks.count == state.tasks.count)
 }
 
@@ -44,33 +44,16 @@ import Testing
     #expect(restoredState.threads[0].messages[0].text == "Preserve this")
 }
 
-@Test func contextIncludesUsefulHistoryAndExcludesOtherProjectMemories() {
-    let projectID = UUID()
-    var conversation = Conversation(title: "Engine", role: .project, projectID: projectID)
-    let decision = Message("The task scheduler uses Melbourne time", role: .user)
+@Test func chatContextIncludesEarlierMessagesAndReplyPreferences() {
+    var conversation = Conversation(title: "Offline chat", role: .task)
+    let decision = Message("服务器是 Mac Studio M5 Max", role: .user)
     conversation.messages = [decision] + (1...14).map { Message("Filler \($0)", role: .user) }
-    conversation.messages.append(Message("What was the scheduler decision?", role: .user))
-    let records = [
-        MemoryRecord(key: "scheduler", value: "Prefer calendar time", scope: "project:\(projectID.uuidString.lowercased())", source: "sample"),
-        MemoryRecord(key: "scheduler", value: "PRIVATE_OTHER_PROJECT", scope: "project:\(UUID().uuidString.lowercased())", source: "sample")
-    ]
-    let excerpt = ContextBuilder.build(for: conversation, through: conversation.messages.last?.id,
-                                       question: conversation.messages.last!.text, records: records, preference: "Use Chinese")
-    #expect(excerpt.notes.contains(decision.id.uuidString))
-    #expect(excerpt.notes.contains("Prefer calendar time"))
-    #expect(!excerpt.notes.contains("PRIVATE_OTHER_PROJECT"))
-    #expect(excerpt.recentMessages.last?.text == "What was the scheduler decision?")
-}
-
-@Test func retrievesChineseFactsWithDifferentWording() {
-    let conversation = Conversation(title: "秘书", role: .secretary)
-    let records = [
-        MemoryRecord(key: "服务器配置", value: "机器是 Mac Studio M5 Max", source: "用户确认"),
-        MemoryRecord(key: "健身习惯", value: "每周两次", source: "用户确认")
-    ]
-    let context = ContextBuilder.build(
-        for: conversation, through: nil, question: "我现在的服务器是哪台？", records: records, preference: ""
+    conversation.messages.append(Message("我现在的服务器是哪台？", role: .user))
+    let excerpt = ContextBuilder.build(
+        for: conversation, through: conversation.messages.last?.id, question: "我现在的服务器是哪台？",
+        preference: "Use Chinese"
     )
-    #expect(context.notes.contains("Mac Studio M5 Max"))
-    #expect(!context.notes.contains("每周两次"))
+    #expect(excerpt.notes.contains(decision.id.uuidString))
+    #expect(excerpt.notes.contains("Use Chinese"))
+    #expect(excerpt.recentMessages.last?.text == "我现在的服务器是哪台？")
 }

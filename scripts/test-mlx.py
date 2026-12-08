@@ -3,7 +3,6 @@
 
 import argparse
 import base64
-from datetime import datetime, timedelta, timezone
 import json
 import runpy
 import shutil
@@ -90,13 +89,6 @@ def wait_for_reply_preview(client, thread, task):
 
 def exercise_upgrade(server, owner, thread, old_profile, root):
     initial = owner.state()
-    due = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
-    planned = owner.post("/tasks", {"title": "Before upgrade", "modelID": old_profile, "scheduledAt": due})
-    pending = planned["tasks"][-1]["id"]
-    owner.post("/schedules", {
-        "title": "Before upgrade", "threadID": thread, "kind": "analysis", "modelID": old_profile,
-        "repeatRule": "once", "timeZone": "UTC", "firstRun": due,
-    })
     owner.post("/settings", {"preference": "Keep this fixture preference"})
     server.stop()
     backup = root / "upgraded-copy"
@@ -115,15 +107,9 @@ def exercise_upgrade(server, owner, thread, old_profile, root):
     upgraded = owner.state()
     require(len(find(upgraded["threads"], id=thread)["messages"]) ==
             len(find(initial["threads"], id=thread)["messages"]), "Upgrade changed the original conversation")
-    require(find(upgraded["tasks"], id=pending)["status"] == "waiting", "Legacy work was not put on hold")
-    require(find(upgraded["schedules"], title="Before upgrade")["modelID"] == old_profile, "Upgrade replaced a schedule model")
     require(upgraded["settings"]["reviewModelID"] == old_profile and
             upgraded["settings"]["preference"] == "Keep this fixture preference", "Upgrade changed saved settings")
-    replacement = find(upgraded["models"], kind="mlx", model=TEXT)
-    owner.post("/tasks/" + pending + "/resume", {}, status=409)
-    rebound = owner.post("/tasks/" + pending + "/model", {"modelID": replacement["id"]})
-    require(find(rebound["tasks"], id=pending)["status"] == "waiting", "Changing the model ran the legacy task")
-    print("PASS installed App Server upgrades an isolated legacy workspace and leaves rebound tasks on hold")
+    print("PASS installed App Server upgrades an isolated legacy chat workspace")
 
 
 def clone_verified_model(cache, weights, variant):
@@ -156,7 +142,6 @@ def exercise(binary, root, model_cache):
                         for models in (owner_models, peer_models)),
                     f"The preverified model is unavailable to both clients: {variant}")
         text = find(owner_models, model=TEXT)
-        vision = find(owner_models, model=VISION)
         require(not owner.state()["threads"], "A new workspace already contains a conversation")
         thread = create_chat(owner)
         owner.post("/settings", {"defaultModelID": text["id"]})
@@ -172,12 +157,6 @@ def exercise(binary, root, model_cache):
         require(task_with_status(peer, task, "completed").get("result"), "The offline text reply was empty")
         print("PASS installed App Server text reply, live streaming and cancellation with external networking denied")
 
-        task = send(owner, thread, vision["id"], "What is the dominant color? Answer in English.",
-                    computerObservation={"appID": "com.apple.TextEdit", "windowTitle": "Fixture",
-                                         "elements": [], "screenshot": test_image(root)})
-        result = task_with_status(owner, task, "completed").get("result") or ""
-        require("red" in result.casefold(), "The offline vision model did not identify the red image")
-        print("PASS verified model selection on two devices, offline restart, streaming, cancellation and vision")
         exercise_upgrade(server, owner, thread, text["id"], root)
     finally:
         server.stop()

@@ -19,10 +19,9 @@ import Vapor
             let model = try #require(enabled.conversationModels.first)
             #expect(model.endpoint == method.endpoint)
             #expect(enabled.cloudConnection(for: model)?.method == method)
-            #expect(enabled.workerModels.isEmpty == method.isInteractiveOnly)
             if method.isInteractiveOnly {
                 let persisted = await service.store.snapshot()
-                #expect(throws: (any Error).self) { try AidesService.workModel(model.id, kind: .analysis, in: persisted) }
+                #expect(!persisted.app.canUse(model, interactively: false))
             }
         }
     }
@@ -183,7 +182,6 @@ import Vapor
         #expect(migrated.app.threads.first?.modelID == model.id)
         #expect(migrated.app.conversationModels.map(\.id) == [model.id])
         #expect(migrated.app.models.contains { $0.id == oldCLI.id })
-        #expect(!migrated.app.workerModels.contains { $0.id == oldCLI.id })
         #expect(try host.apiKey(for: model.id) == "legacy-key")
     }
 

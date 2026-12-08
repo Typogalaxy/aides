@@ -47,11 +47,13 @@ struct LocalModelMigrationTests {
                 repeatRule: .once, timeZone: .gmt, firstRun: .distantFuture
             )
             state.app.schedules = [schedule]
-            let pending = WorkItem(title: "Pending", threadID: thread, modelID: old.id)
+            let pending = WorkItem(title: "Pending", threadID: thread, modelID: old.id, kind: .conversation)
+            state.replyMessages[pending.id] = draft.id
+            let retired = WorkItem(title: "Legacy worker", threadID: thread, modelID: old.id)
             var completed = WorkItem(title: "History", threadID: thread, modelID: old.id)
             completed.status = .completed
             completed.result = "Original result"
-            state.app.tasks = [pending, completed]
+            state.app.tasks = [pending, completed, retired]
             return (project.id, schedule.id, pending.id, completed.id)
         }
         try host.saveAPIKey("fixture-key", for: cloud.id)
@@ -77,6 +79,9 @@ struct LocalModelMigrationTests {
         #expect(snapshot.app.conversationModels.isEmpty)
         #expect(snapshot.app.tasks.first(where: { $0.id == expected.2 })?.status == .waiting)
         #expect(snapshot.app.tasks.first(where: { $0.id == expected.3 })?.result == "Original result")
+        #expect(snapshot.app.tasks.first { $0.title == "Legacy worker" }?.status == .cancelled)
+        #expect(snapshot.chatState.tasks.map(\.id) == [expected.2])
+        #expect(snapshot.chatState.projects.isEmpty && snapshot.chatState.schedules.isEmpty)
         await #expect(throws: Abort.self) { try await migrated.resumeTask(expected.2) }
 
         let restarted = try await AidesService(host: host)
@@ -88,6 +93,6 @@ struct LocalModelMigrationTests {
         #expect(rebound.tasks.first(where: { $0.id == expected.2 })?.modelID == mlx.id)
         let pending = rebound.tasks.first { $0.id == expected.2 }
         #expect(pending?.status == WorkStatus.waiting)
-        #expect(rebound.tasks.first(where: { $0.id == expected.3 })?.modelID == old.id)
+        #expect(await restarted.store.snapshot().app.tasks.first(where: { $0.id == expected.3 })?.modelID == old.id)
     }
 }

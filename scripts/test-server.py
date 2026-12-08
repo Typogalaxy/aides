@@ -2,7 +2,6 @@
 """Exercise AidesServer on loopback with temporary data and synthetic models."""
 
 import argparse
-from datetime import datetime, timedelta, timezone
 import http.client
 import json
 from pathlib import Path
@@ -14,9 +13,6 @@ import tempfile
 import time
 import uuid
 from urllib.parse import parse_qs, urlsplit
-
-
-PRIVATE_MARKER = "private-project-fixture"
 
 
 class SmokeFailure(Exception):
@@ -81,11 +77,6 @@ class IsolatedServer:
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             "AIDES_DATA_DIR": str(self.data),
             "AIDES_HOST": "127.0.0.1",
-            "AIDES_MAIL_SMOKE_TOKEN": "synthetic-fixture-only",
-            "AIDES_MAIL_ACCOUNTS": json.dumps([{
-                "id": "fixture-mail", "provider": "gmail", "label": "Draft fixture",
-                "address": "owner@example.com", "allowSend": True, "credentialEnvironment": "AIDES_MAIL_SMOKE_TOKEN",
-            }]),
         }
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -171,92 +162,6 @@ def add_model(client, name, kind, model, endpoint=""):
     return find(state["models"], name=name)["id"]
 
 
-def exercise_toolkit(anonymous, client, target, owner, grant):
-    catalog_path = "/toolkit/catalog"
-    invocations = "/toolkit/invocations"
-    anonymous.request("GET", catalog_path, status=401)
-    catalog = client.request("GET", catalog_path)
-    approvals = {tool["id"]: tool["approval"] for tool in catalog["tools"]}
-    require(approvals.get("files.list") == "grantedResource"
-            and approvals.get("files.read") == "grantedResource"
-            and approvals.get("files.move") == "targetDevice",
-            "Toolkit file actions did not advertise their approval requirements")
-    resource = find(catalog["resources"], id=grant["id"])
-    require(resource is not None and resource["deviceID"] == grant["deviceID"]
-            and set(resource["tools"]) == {"files.list", "files.read"},
-            "Toolkit catalog exposed move access for a read-only folder")
-
-    read = {
-        "id": str(uuid.uuid4()).upper(), "tool": "files.read",
-        "resourceID": resource["id"], "path": "Notes.txt",
-    }
-    lookup = f'{invocations}/{read["id"]}'
-    anonymous.post(invocations, read, status=401)
-    anonymous.request("GET", lookup, status=401)
-    client.request("GET", lookup, status=404)
-    client.post(invocations, {**read, "path": "../Outside.txt"}, status=400)
-    client.post(invocations, {**read, "tool": "files.move", "destination": "Renamed.txt"}, status=403)
-
-    queued = client.post(invocations, read)
-    require(queued["id"] == read["id"] and queued["tool"] == read["tool"] and queued["status"] == "queued"
-            and queued["resourceID"] == grant["id"] and queued["deviceID"] == grant["deviceID"]
-            and queued["requestedByDeviceID"] == owner["deviceID"],
-            "Toolkit request lost its operation, resource, or device attribution")
-    require(client.post(invocations, read) == queued, "Toolkit retry created a second invocation")
-    client.post(invocations, {**read, "path": "Other.txt"}, status=409)
-    target.post(invocations, read, status=409)
-    require(client.post("/device-files/jobs/next", {}).get("job") is None,
-            "Requester claimed a Toolkit operation assigned to another device")
-    claimed = target.post("/device-files/jobs/next", {})["job"]
-    require(claimed["id"] == read["id"] and claimed["operation"] == "read",
-            "The file relay did not claim the Toolkit invocation")
-    require(client.request("GET", lookup)["status"] == "running", "Toolkit status did not reflect the relay claim")
-    finish = f'/device-files/jobs/{read["id"]}/finish'
-    client.post(finish, {"result": "Untrusted receipt"}, status=404)
-    target.post(finish, {"result": "Synthetic Toolkit result"})
-    completed = client.request("GET", lookup)
-    require(completed["status"] == "completed" and completed["result"] == "Synthetic Toolkit result",
-            "Toolkit status did not return the relay receipt")
-    require(client.post(invocations, read) == completed, "A completed Toolkit invocation was dispatched again")
-    require(target.post("/device-files/jobs/next", {}).get("job") is None,
-            "A Toolkit retry left a duplicate job on the file relay")
-    print("PASS Toolkit discovery, grant checks, shared relay, and idempotent invocation")
-    return completed
-
-
-def exercise_toolkit_writes(client):
-    read_only = client.post("/device-files/grants", {"name": "Files read-only"})
-    write = client.post("/device-files/grants", {"name": "Files text", "allowWrites": True})
-    query = "?writes=true"
-    catalog = client.request("GET", "/toolkit/catalog" + query)
-    tools = find(catalog["resources"], id=write["id"])["tools"]
-    require("files.create" in tools and "files.replace" in tools and "files.move" not in tools,
-            "Write and move permissions were not independent")
-    create = {"id": str(uuid.uuid4()).upper(), "tool": "files.create", "resourceID": write["id"],
-              "path": "Draft.txt", "text": "New text"}
-    url = "/toolkit/invocations"
-    client.post(url, {**create, "resourceID": read_only["id"]}, status=403)
-    client.post(url, {**create, "path": "mail-test.token"}, status=400)
-    client.post(url, {**create, "text": "a" * 4097}, status=400)
-    submitted = client.post(url, create)
-    client.post(url, {**create, "text": "Different text"}, status=409)
-    require(find(client.request("GET", "/device-files")["jobs"], id=submitted["id"]) is None,
-            "A legacy client saw an unsupported write")
-    require(client.post("/device-files/jobs/next", {}).get("job") is None, "A legacy client claimed a write")
-    claim = client.post("/device-files/jobs/next" + query, {})["job"]
-    require(claim["id"] == submitted["id"] and claim["text"] == create["text"],
-            "Approved-write relay did not receive exactly the proposed text")
-    client.post(f'/device-files/jobs/{claim["id"]}/finish', {"error": "Target Mac declined the file change."})
-    require(client.post(url, create)["status"] == "failed", "Declined write was dispatched again")
-    replace = {**create, "id": str(uuid.uuid4()).upper(), "tool": "files.replace", "expectedText": "Old text"}
-    client.post(url, {key: value for key, value in replace.items() if key != "expectedText"}, status=400)
-    queued = client.post(url, replace)
-    client.request("DELETE", f'/device-files/grants/{write["id"]}' + query)
-    require(client.request("GET", f'{url}/{queued["id"]}')["status"] == "cancelled",
-            "Revoked grant left a write queued")
-    print("PASS independent file write grants, target relay, and legacy compatibility")
-
-
 def exercise(server):
     invite = server.invite()
     anonymous = server.start()
@@ -288,44 +193,19 @@ def exercise(server):
     guest = anonymous.post("/pair", {"code": guest_invite, "name": "Smoke guest"})
     guest_client = Client(server.port, guest["token"])
     guest_client.request("GET", "/state")
-    grant = guest_client.post("/device-files/grants", {"name": "Read-only smoke folder", "allowMoves": False})
-    read = {"grantID": grant["id"], "operation": "read", "path": "Readme.txt"}
-    client.post("/device-files/jobs", {**read, "path": "../Outside.txt"}, status=400)
-    client.post("/device-files/jobs", {**read, "operation": "move", "destination": "Renamed.txt"}, status=403)
-    job = client.post("/device-files/jobs", read)
-    require(client.post("/device-files/jobs/next", {}).get("job") is None, "Wrong device claimed a file operation")
-    claimed = guest_client.post("/device-files/jobs/next", {})["job"]
-    require(claimed["id"] == job["id"] and claimed["status"] == "running", "Target device could not claim its job")
-    finish = f'/device-files/jobs/{job["id"]}/finish'
-    client.post(finish, {"result": "Untrusted receipt"}, status=404)
-    receipt = guest_client.post(finish, {"result": "Synthetic text fixture"})
-    require(receipt["status"] == "completed", "Target device did not complete its file job")
-    toolkit_receipt = exercise_toolkit(anonymous, client, guest_client, owner, grant)
-    queued = client.post("/device-files/jobs", read)
-    owner_folder = client.post("/device-files/grants", {"name": "Owner folder"})
-    outgoing = guest_client.post("/toolkit/invocations", {
-        "id": str(uuid.uuid4()).upper(), "tool": "files.list", "resourceID": owner_folder["id"], "path": ""
-    })
     client.request("DELETE", "/devices/" + guest["deviceID"])
-    revoked_files = client.request("GET", "/device-files")
-    require(find(revoked_files["grants"], id=grant["id"]) is None, "Device revocation left a folder grant active")
-    require(find(revoked_files["jobs"], id=queued["id"])["status"] == "cancelled", "Device revocation left a queued job active")
-    require(find(revoked_files["jobs"], id=outgoing["id"])["status"] == "cancelled",
-            "Revoked device left an outgoing Toolkit operation active")
     guest_client.request("GET", "/state", status=401)
-    print("PASS device authentication, isolated file claims, and grant revocation")
+    for route in ("/toolkit/catalog", "/device-files", "/memory"):
+        client.request("GET", route, status=404)
+    for route in ("/toolkit/invocations", "/projects", "/tasks", "/schedules", "/reviews", "/code-proposals"):
+        client.post(route, {}, status=404)
 
-    state = client.post("/projects", {"name": "Fixture project"})
-    project = find(state["projects"], name="Fixture project")
-    path = Path(project["directory"])
-    require(path.is_dir() and path.resolve().is_relative_to(server.data.resolve()), "Project directory was not isolated")
-    project_thread = find(state["threads"], role="project", projectID=project["id"])["id"]
-    require(all(thread["role"] != "secretary" for thread in state["threads"]), "A built-in Secretary was created")
     state = client.post("/threads", {"title": "Fixture chat", "role": "task"})
     conversation = find(state["threads"], title="Fixture chat")["id"]
-    state = client.post("/threads", {"title": "Fixture follow-up", "role": "task", "projectID": project["id"]})
+    require(all(thread["role"] == "task" for thread in state["threads"]), "A new workspace exposed a special conversation role")
+    client.post("/threads", {"title": "Old project route", "role": "project"}, status=400)
+    state = client.post("/threads", {"title": "Fixture follow-up", "role": "task"})
     follow_up = find(state["threads"], title="Fixture follow-up")
-    require(follow_up["projectID"] == project["id"], "Task thread lost its project")
     events = client.request("GET", f'/events?after={state["revision"] - 1}')
     require(events["revision"] >= state["revision"], "Event state did not include the latest revision")
 
@@ -337,16 +217,8 @@ def exercise(server):
     require(client.state()["settings"]["defaultModelID"] == mock, "First local model was not selected as default")
     client.post(f"/threads/{conversation}/messages", {"text": "Start an isolated smoke test.", "modelID": mock})
     wait_for_reply(client, conversation, "Test model received: Start an isolated smoke test.")
-    print("PASS project threads, revision sync, and offline mock reply")
+    print("PASS pairing, removed routes, revision sync, and offline mock reply")
 
-    scope = "project:" + project["id"].lower()
-    memory = {"key": "Fixture marker", "value": "outdated-fixture", "scope": scope, "sensitivity": "localOnly"}
-    before = client.post("/memory", memory)[0]
-    memory["value"] = PRIVATE_MARKER
-    after = client.post("/memory", memory)
-    require(len(after) == 1 and after[0]["id"] == before["id"], "Memory update was not stable")
-    require(client.request("GET", "/memory")[0]["value"] == memory["value"], "Memory update was not saved")
-    client.post("/memory", {**memory, "scope": "unknown:scope"}, status=400)
     other = add_model(client, "Mock B", "mock", "mock-b")
     route = f'/threads/{follow_up["id"]}'
     require(follow_up.get("modelID") is None, "A new conversation selected a model automatically")
@@ -354,34 +226,18 @@ def exercise(server):
     client.post(route + "/model", {"modelID": str(uuid.uuid4())}, status=400)
     state = client.post(route + "/model", {"modelID": other})
     require(find(state["threads"], id=follow_up["id"])["modelID"] == other, "The selection was not saved")
-    state = client.post("/tasks", {"threadID": follow_up["id"], "title": "Inherited model fixture"})
-    inherited = find(state["tasks"], title="Inherited model fixture")
-    require(inherited["modelID"] == other, "The Worker did not inherit the conversation model")
-    wait_for_task(client, inherited["id"], "completed")
-
-    due = (datetime.now(timezone.utc) + timedelta(seconds=3)).isoformat(timespec="milliseconds")
-    state = client.post("/tasks", {"title": "Pinned analysis", "kind": "analysis", "scheduledAt": due})
-    pinned = find(state["tasks"], title="Pinned analysis")
-    require(pinned["status"] == "scheduled" and pinned["modelID"] == mock, "Future task was not created and pinned")
-    client.post("/schedules", {
-        "title": "Fixture reminder", "threadID": conversation, "kind": "reminder",
-        "repeatRule": "once", "timeZone": "Australia/Melbourne", "firstRun": due,
-    })
+    state = client.post(route + "/messages", {"text": "Keep my chosen model."})
+    reply = state["tasks"][-1]
+    require(reply["modelID"] == other, "A reply did not use the chosen conversation model")
+    wait_for_task(client, reply["id"], "completed")
+    client.post(route + "/messages", {"text": "Old tool request", "toolkitResourceID": str(uuid.uuid4())}, status=400)
     client.post("/settings", {"defaultModelID": other, "preference": "Use short replies."})
-    task = wait_for_task(client, pinned["id"], "completed")
-    require(task["modelID"] == mock, "Changing the default model repinned an existing task")
-    wait_for_reply(client, conversation, "Fixture reminder")
-    print("PASS model selection and inheritance, delayed task pinning and scheduled reminder")
-
-    exercise_toolkit_writes(client)
     server.stop()
     server.start()
     state = client.state()
-    require(find(state["projects"], id=project["id"]), "Restart lost the project")
     require(find(state["threads"], id=follow_up["id"])["modelID"] == other, "Restart lost the conversation model")
     require(state["settings"]["preference"] == "Use short replies.", "Restart lost the preference")
-    require(client.request("GET", "/memory")[0]["value"] == PRIVATE_MARKER, "Restart lost memory")
-    print("PASS work and preferences survive a restart")
+    print("PASS chats, selected models and preferences survive a restart")
 
 
 def main():

@@ -34,18 +34,6 @@ public struct WorkSchedule: Codable, Identifiable, Sendable {
         paused = false
     }
 
-    public func following(_ date: Date) -> Date? {
-        guard repeatRule != .once, let zone = TimeZone(identifier: timeZone) else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let days = repeatRule == .weekly ? 7 : 1
-        let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: firstRun), to: date).day ?? 0
-        let offsetForToday = (max(0, offset) / days) * days
-        if let candidate = calendar.date(byAdding: .day, value: offsetForToday, to: firstRun), candidate > date {
-            return candidate
-        }
-        return calendar.date(byAdding: .day, value: offsetForToday + days, to: firstRun)
-    }
 }
 
 public struct ScheduleSuggestion: Codable, Sendable {
@@ -54,11 +42,4 @@ public struct ScheduleSuggestion: Codable, Sendable {
     public let timeZone: String
     public let repeatRule: RepeatRule
     public let kind: WorkKind
-
-    public func isValid(after now: Date) -> Bool {
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            title.count <= 120 && firstRun > now &&
-            TimeZone(identifier: timeZone) != nil &&
-            (kind == .reminder || kind == .analysis)
-    }
 }

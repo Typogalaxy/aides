@@ -64,14 +64,6 @@ func configureRoutes(_ app: Application, service: AidesService) {
         _ = try await service.authenticatedDevice(request)
         return try await json(service.archive(id: id(request), report: decode(ArchiveThread.self, request).report))
     }
-    api.post("projects") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.createProject(decode(NewProject.self, request)))
-    }
-    api.post("projects", ":id", "watch") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.watchProject(id(request), enabled: decode(ProjectWatch.self, request).enabled))
-    }
     api.post("settings") { request in
         _ = try await service.authenticatedDevice(request)
         return try await json(service.updateSettings(decode(SettingsChange.self, request)))
@@ -87,26 +79,6 @@ func configureRoutes(_ app: Application, service: AidesService) {
         _ = try await service.authenticatedDevice(request)
         return try await json(service.configureLocalModel(decode(LocalModelProfileChange.self, request)))
     }
-    api.get("memory") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.memories())
-    }
-    api.post("memory") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.saveMemory(decode(NewMemory.self, request)))
-    }
-    api.delete("memory", ":id") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.deleteMemory(id(request)))
-    }
-    api.post("tasks") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.createTask(decode(NewTask.self, request), deviceID: device))
-    }
-    api.post("tasks", ":id", "approve") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.approveTask(id(request), approved: decode(TaskApproval.self, request).approved))
-    }
     api.post("tasks", ":id", "cancel") { request in
         _ = try await service.authenticatedDevice(request)
         return try await json(service.cancelTask(id(request)))
@@ -119,98 +91,6 @@ func configureRoutes(_ app: Application, service: AidesService) {
         _ = try await service.authenticatedDevice(request)
         let input = try decode(ConversationModelSelection.self, request)
         return try await json(service.rebindTaskModel(id(request), to: input.modelID))
-    }
-    api.post("schedules", ":id", "model") { request in
-        _ = try await service.authenticatedDevice(request)
-        let input = try decode(ConversationModelSelection.self, request)
-        return try await json(service.rebindScheduleModel(id(request), to: input.modelID))
-    }
-    api.post("code-proposals") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.createProposal(decode(NewCodeProposal.self, request)))
-    }
-    api.get("code-proposals", ":id") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.proposalDetails(id(request)))
-    }
-    api.post("code-proposals", ":id", "apply") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.applyProposal(id(request), path: decode(ApplyCodeChange.self, request).path))
-    }
-    api.post("schedules", "suggestions", ":id", "accept") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.acceptScheduleSuggestion(messageID: id(request)))
-    }
-    api.post("schedules") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.createSchedule(decode(NewSchedule.self, request)))
-    }
-    api.post("schedules", ":id", "pause") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.pauseSchedule(id(request), paused: decode(SchedulePause.self, request).paused))
-    }
-    api.post("reviews") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.createReview(decode(NewReview.self, request)))
-    }
-    api.post("reviews", ":id", "clarify") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.clarifyReview(id(request), text: decode(ClarifyReview.self, request).clarification))
-    }
-    api.post("reviews", ":id", "finish") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.closeReview(id(request)))
-    }
-    let toolkit = api.grouped("toolkit").grouped(ToolkitAuditMiddleware(service: service))
-    registerToolkitAuditRoutes(toolkit, service: service)
-    registerComputerRoutes(toolkit, service: service)
-    registerToolkitLocalRoutes(toolkit, service: service)
-    registerToolkitCommandRoutes(toolkit, service: service)
-    registerToolkitMailRoutes(toolkit, service: service)
-    registerToolkitMailSuggestionRoutes(toolkit, service: service)
-    registerToolkitGitHubRoutes(toolkit, service: service)
-    registerToolkitGitHubWriteRoutes(toolkit, service: service)
-    registerToolkitFeedRoutes(toolkit, service: service)
-    registerToolkitMailWatchRoutes(toolkit, service: service)
-    toolkit.post("suggestions", ":id", "accept") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.acceptToolkitSuggestion(id(request), deviceID: device))
-    }
-    toolkit.get("catalog") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.toolkitCatalog(deviceID: device, acceptsWrites: request.query[Bool.self, at: "writes"] == true))
-    }
-    toolkit.on(.POST, "invocations", body: .collect(maxSize: "64kb")) { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.invokeToolkit(decode(ToolkitInvocationRequest.self, request), deviceID: device))
-    }
-    toolkit.get("invocations", ":id") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.toolkitInvocation(id(request), deviceID: device))
-    }
-    api.get("device-files") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.deviceFileManifest(deviceID: device, acceptsWrites: request.query[Bool.self, at: "writes"] == true))
-    }
-    api.post("device-files", "grants") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.grantDeviceFile(decode(NewDeviceFileGrant.self, request), deviceID: device))
-    }
-    api.delete("device-files", "grants", ":id") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.revokeDeviceFileGrant(id(request), deviceID: device, acceptsWrites: request.query[Bool.self, at: "writes"] == true))
-    }
-    api.post("device-files", "jobs") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.createDeviceFileJob(decode(NewDeviceFileJob.self, request), deviceID: device))
-    }
-    api.post("device-files", "jobs", "next") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.claimDeviceFileJob(deviceID: device, acceptsWrites: request.query[Bool.self, at: "writes"] == true))
-    }
-    api.post("device-files", "jobs", ":id", "finish") { request in
-        let device = try await service.authenticatedDevice(request)
-        return try await json(service.finishDeviceFileJob(id(request), input: decode(FinishDeviceFileJob.self, request), deviceID: device))
     }
 }
 

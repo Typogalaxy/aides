@@ -171,7 +171,7 @@ actor ChatGPTConnection {
             state.app.cloudConnections?.removeAll { $0.method == .chatGPTSubscription }
             state.app.chatGPTAccount = nil
             state.revise()
-            return state.app
+            return state.chatState
         }
         var revoked = true
         if var profile = stored, let tokens = profile.tokens {
@@ -241,7 +241,7 @@ actor ChatGPTConnection {
             }
             state.app.cloudConnections = connections
             state.revise()
-            return state.app
+            return state.chatState
         }
     }
 

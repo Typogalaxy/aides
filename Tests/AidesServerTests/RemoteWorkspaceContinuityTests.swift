@@ -4,7 +4,7 @@ import Testing
 @testable import AidesServer
 
 struct RemoteWorkspaceContinuityTests {
-    @Test func pairingAgainReturnsTheOriginalConversationsAndTasks() async throws {
+    @Test func pairingAgainReturnsChatAndKeepsRetiredWorkOnDisk() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "aides-remote-\(UUID())")
         defer { try? FileManager.default.removeItem(at: directory) }
         let host = try Host(environment: ["AIDES_DATA_DIR": directory.path])
@@ -28,7 +28,7 @@ struct RemoteWorkspaceContinuityTests {
         #expect(secondPairing.deviceID != firstPairing.deviceID)
         #expect(synced.threads.first?.id == conversation.id)
         #expect(synced.threads.first?.messages.map(\.id) == [message.id])
-        #expect(synced.tasks.map(\.id) == [task.id])
-        #expect(synced.tasks.first?.status == .scheduled)
+        #expect(synced.tasks.isEmpty)
+        #expect(await service.store.snapshot().app.tasks.first?.id == task.id)
     }
 }

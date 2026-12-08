@@ -285,19 +285,15 @@ actor LocalModelLibrary {
         if matches(state.app.settings.reviewModelID) { references.append(LocalModelReference(.review)) }
         references += state.app.threads.filter { $0.archivedAt == nil && matches($0.modelID) }
             .map { LocalModelReference(.conversation, title: $0.title) }
-        references += state.app.tasks.filter { !$0.status.isTerminal && matches($0.modelID) }
+        references += state.app.tasks.filter { state.isReply($0) && !$0.status.isTerminal && matches($0.modelID) }
             .map { LocalModelReference(.task, title: $0.title) }
-        references += state.app.schedules.filter { $0.nextRun != nil && matches($0.modelID) }
-            .map { LocalModelReference(.schedule, title: $0.title) }
-        references += (state.computerRuns ?? [:]).values.filter { !$0.run.status.isTerminal && matches($0.run.modelID) }
-            .map { LocalModelReference(.computer, title: String($0.run.instruction.prefix(96))) }
         var seen: Set<LocalModelReference> = []
         return references.filter { seen.insert($0).inserted }
     }
 
     private static func referenceLabel(_ reference: LocalModelReference) -> String {
         switch reference.kind {
-        case .automation: "Local automation model"
+        case .automation: "Default local chat model"
         case .review: "Local review"
         case .conversation, .task, .schedule, .computer: reference.title ?? reference.kind.rawValue
         }

@@ -143,9 +143,6 @@ extension AppState {
         models.filter { canUse($0, interactively: true) }
     }
 
-    public var workerModels: [ModelProfile] {
-        models.filter { canUse($0, interactively: false) }
-    }
 
     // Call inside the state store transaction that validates the connection.
     public mutating func enableCloudConnection(_ id: UUID) -> Bool {

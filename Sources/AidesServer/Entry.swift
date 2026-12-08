@@ -62,13 +62,7 @@ struct Entry {
             configureRoutes(app, service: service)
             let scheduler = Task { await service.start() }
             defer { scheduler.cancel() }
-            do {
-                try await app.execute()
-            } catch {
-                await service.commands.shutdown()
-                throw error
-            }
-            await service.commands.shutdown()
+            try await app.execute()
         } catch {
             try? await app.asyncShutdown()
             throw error

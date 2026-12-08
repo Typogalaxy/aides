@@ -9,9 +9,6 @@ struct AidesService: Sendable {
     let store: StateStore<ServerState>
     let jobs: JobRunner
     let chatGPT: ChatGPTConnection
-    let computer: ComputerRuns
-    let commands: ToolkitCommandJobs
-    let feeds: ToolkitFeedMonitor
     let localModels: LocalModelLibrary
     let cloudCatalog: @Sendable (CloudConnectionMethod, String) async throws -> [CloudModel]
 
@@ -31,9 +28,6 @@ struct AidesService: Sendable {
         let chatGPT = ChatGPTConnection(host: host, store: store, provider: chatGPTProvider)
         self.chatGPT = chatGPT
         jobs = JobRunner(host: host, store: store, chatGPT: chatGPT, localModels: localModels)
-        computer = ComputerRuns(store: store, localModels: localModels)
-        commands = ToolkitCommandJobs(store: store)
-        feeds = ToolkitFeedMonitor(store: store)
         if await store.snapshot().app.cloudConnections == nil {
             let chatGPTID = await chatGPT.migrationID()
             try await store.update { state in
@@ -57,54 +51,16 @@ struct AidesService: Sendable {
         }
         try await localModels.restoreProfiles()
         let snapshot = await store.snapshot()
-        let recoveringTasks = snapshot.app.tasks.contains { work in
-            work.status == .running || (work.kind == .retiredMail && !work.status.isTerminal)
-        }
-        let recoveringFileJobs = snapshot.deviceFiles?.jobs.contains { $0.status == .running } == true
-        let recoveringCommands = snapshot.toolkitCommandRuns?.values.contains { $0.status.isActive } == true
-        let recoveringMail = snapshot.toolkitMailDrafts?.values.contains { $0.status == .sending } == true
-        let recoveringArchives = snapshot.toolkitMailArchives?.values.contains { $0.status == .archiving } == true
-        let recoveringGitHub = snapshot.toolkitGitHubWrites?.values.contains { $0.status == .submitting } == true
-        let recoveringComputer = snapshot.computerRuns?.values.contains { $0.run.status.isActive } == true
-        if recoveringTasks || recoveringFileJobs || recoveringCommands || recoveringMail || recoveringArchives || recoveringGitHub || recoveringComputer {
+        if snapshot.app.tasks.contains(where: { !$0.status.isTerminal && (!snapshot.isReply($0) || $0.status == .running) }) {
             try await store.update { state in
-                ComputerRuns.recover(in: &state)
-                Self.interruptToolkitMailDispatches(in: &state)
-                Self.interruptToolkitMailArchives(in: &state)
-                Self.interruptToolkitGitHubWrites(in: &state)
-                state.deviceFiles?.interruptClaims(at: .now)
-                state.deviceFiles?.trimHistory()
-                if var runs = state.toolkitCommandRuns {
-                    for id in runs.keys where runs[id]?.status.isActive == true {
-                        runs[id]?.status = .interrupted
-                        runs[id]?.message = "Server restarted. Check the project before running this command again."
-                    }
-                    state.toolkitCommandRuns = runs
-                }
-                for index in state.app.tasks.indices {
-                    let work = state.app.tasks[index]
-                    if work.kind == .retiredMail && !work.status.isTerminal {
-                        state.app.tasks[index].status = .cancelled
-                        state.app.tasks[index].updatedAt = .now
-                        state.app.tasks[index].error = "Local mail transport was removed. Check any prior delivery receipts before sending again."
-                    } else if work.status == .running {
-                        state.app.tasks[index].status = .waiting
-                        state.app.tasks[index].error = "The server stopped during this attempt. Review its outcome before resuming."
-                    }
-                }
+                state.recoverChatQueue()
                 state.revise()
             }
         }
     }
 
     func start() async {
-        async let polling: Void = feeds.start()
-        async let computerPolling: Void = computer.start()
-        async let mailPolling: Void = runToolkitMailWatches()
         await jobs.start()
-        await polling
-        await mailPolling
-        await computerPolling
     }
 
     func authenticatedDevice(_ request: Request) async throws -> UUID {
@@ -132,14 +88,11 @@ struct AidesService: Sendable {
         let (app, running) = try await store.update { state in
             state.app.devices.removeAll { $0.id == id }
             state.tokenOwners = state.tokenOwners.filter { $0.value != id }
-            Self.revokeDeviceFileAccess(deviceID: id, in: &state)
-            ComputerRuns.revoke(deviceID: id, in: &state)
             let running = state.revokeChatAttachments(from: id)
             state.revise()
-            return (state.app, running)
+            return (state.chatState, running)
         }
         for taskID in running { await jobs.cancel(taskID) }
-        await computer.reconcileRevocation(of: id)
         return app
     }
 
@@ -151,7 +104,7 @@ struct AidesService: Sendable {
             snapshot = await store.snapshot()
         }
         guard snapshot.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
-        var app = snapshot.app
+        var app = snapshot.chatState
         let storageFiles = ["aides.sqlite3", "aides.sqlite3-wal", "aides.sqlite3-shm"]
         app.metrics.storageBytes = storageFiles.reduce(0) { total, name in
             let file = host.directory.appending(path: name)
@@ -170,10 +123,11 @@ struct AidesService: Sendable {
 
     func createThread(_ input: NewThread) async throws -> AppState {
         let title = try Self.required(input.title, max: 120)
+        guard input.role == .task, input.projectID == nil else {
+            throw Abort(.badRequest, reason: "Create a regular conversation instead.")
+        }
         return try await change { state in
-            try Self.requireProject(input.projectID, in: state)
-            guard input.role != .secretary else { throw Abort(.badRequest, reason: "Create a regular conversation instead.") }
-            state.app.threads.append(Conversation(title: title, role: input.role, projectID: input.projectID))
+            state.app.threads.append(Conversation(title: title, role: .task))
         }
     }
 
@@ -183,10 +137,8 @@ struct AidesService: Sendable {
             guard let index = state.app.threads.firstIndex(where: { $0.id == id }) else {
                 throw Abort(.notFound)
             }
-            guard !state.app.tasks.contains(where: { $0.threadID == id && !$0.status.isTerminal }),
-                  !(state.computerRuns ?? [:]).values.contains(where: { $0.run.threadID == id && !$0.run.status.isTerminal }),
-                  !state.app.schedules.contains(where: { $0.threadID == id && !$0.paused && $0.nextRun != nil }) else {
-                throw Abort(.conflict, reason: "Finish or cancel the conversation’s work before archiving.")
+            guard !state.app.tasks.contains(where: { state.isReply($0) && $0.threadID == id && !$0.status.isTerminal }) else {
+                throw Abort(.conflict, reason: "Finish or cancel the conversation’s reply before archiving.")
             }
             state.app.threads[index].archivedAt = .now
             state.app.threads[index].report = report
@@ -207,147 +159,68 @@ struct AidesService: Sendable {
     }
 
     func message(in id: UUID, input: NewMessage, deviceID: UUID) async throws -> AppState {
+        guard input.toolkitResourceID == nil, input.toolkitMailAccountID == nil, input.computerObservation == nil else {
+            throw Abort(.badRequest, reason: "Toolkit resources and window snapshots are no longer supported.")
+        }
         let text = try Self.required(input.text, max: 200_000)
         let attachments = input.attachments ?? []
-        if !attachments.isEmpty {
-            do { try ChatFileAttachment.validate(attachments) } catch {
-                throw Abort(.badRequest, reason: error.localizedDescription)
-            }
-            guard input.toolkitResourceID == nil, input.toolkitMailAccountID == nil, input.computerObservation == nil else {
-                throw Abort(.badRequest, reason: "Send files and folders separately from Toolkit resources and window snapshots.")
-            }
+        do { try ChatFileAttachment.validate(attachments) } catch {
+            throw Abort(.badRequest, reason: error.localizedDescription)
         }
-        let mailGrant = try await toolkitMailGrant(
-            input.toolkitMailAccountID, folder: input.toolkitResourceID, deviceID: deviceID
-        )
         let labels = attachments.map(\.label)
-        let message = Message(
-            text, role: .user, hasComputerObservation: input.computerObservation == nil ? nil : true,
-            attachments: labels.isEmpty ? nil : labels
-        )
-        if let observation = input.computerObservation {
-            guard input.toolkitResourceID == nil, mailGrant == nil,
-                  observation.isValid(allowImages: true, expectedAppID: observation.appID) else {
-                throw Abort(.badRequest, reason: "Attach one supported window within its observation limits.")
+        let message = Message(text, role: .user, attachments: labels.isEmpty ? nil : labels)
+        return try await change { state in
+            guard let index = state.app.threads.firstIndex(where: { $0.id == id && $0.archivedAt == nil }) else {
+                throw Abort(.notFound)
             }
-            try await jobs.attachComputerObservation(observation, id: message.id, deviceID: deviceID)
-        }
-        do {
-            return try await change { state in
-                guard let index = state.app.threads.firstIndex(where: { $0.id == id }), state.app.threads[index].archivedAt == nil else {
-                    throw Abort(.notFound)
+            guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
+            let selectedID = input.modelID ?? state.app.threads[index].modelID ?? state.app.settings.defaultModelID
+            if state.app.models.contains(where: { $0.id == selectedID && $0.needsMLXReplacement }) {
+                throw Abort(.conflict, reason: LocalModelMigration.required)
+            }
+            guard let model = state.app.models.first(where: { $0.id == selectedID && state.app.canUse($0, interactively: true) }),
+                  input.modelID != nil || model.kind.isLocal else {
+                throw Abort(.badRequest, reason: "Choose a conversation model before sending.")
+            }
+            if !model.kind.isLocal {
+                _ = try Self.required(text, max: 20_000)
+                guard input.approveCloud == true else {
+                    throw Abort(.forbidden, reason: "Authorize sending this message to the selected cloud provider.")
                 }
-                guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
-                // Older desktop clients send no model ID. Their requests may only use the local automation model.
-                let selectedID = input.modelID ?? state.app.threads[index].modelID ?? state.app.settings.defaultModelID
-                if state.app.models.contains(where: { $0.id == selectedID && $0.needsMLXReplacement }) {
-                    throw Abort(.conflict, reason: LocalModelMigration.required)
-                }
-                guard let model = state.app.models.first(where: { $0.id == selectedID && state.app.canUse($0, interactively: true) }),
-                      input.modelID != nil || model.kind.isLocal else {
-                    throw Abort(.badRequest, reason: "Choose a conversation model before sending.")
-                }
-                if !model.kind.isLocal {
-                    _ = try Self.required(text, max: 20_000)
-                    guard input.approveCloud == true else {
-                        throw Abort(.forbidden, reason: "Authorize sending this message to the selected cloud provider.")
-                    }
-                    guard input.toolkitResourceID == nil, mailGrant == nil else {
-                        throw Abort(.badRequest, reason: "Select a local model before using Toolkit resources in chat.")
-                    }
-                    do { try CloudBoundary.validate(text) } catch {
-                        throw Abort(.badRequest, reason: error.localizedDescription)
-                    }
-                }
-                let toolkitGrant = try Self.makeToolkitGrant(input.toolkitResourceID, deviceID: deviceID, in: state)
-                if input.computerObservation != nil {
-                    guard model.acceptsLocalImages else {
-                        throw Abort(.badRequest, reason: "Select a local model with image input before attaching a window.")
-                    }
-                }
-                if !attachments.isEmpty {
-                    let ids = Set(labels.map(\.id))
-                    if let existing = state.app.threads[index].messages.first(where: { previous in
-                        previous.attachments?.contains(where: { ids.contains($0.id) }) == true
-                    }) {
-                        guard existing.text == text, existing.attachments == labels else {
-                            throw Abort(.conflict, reason: "Select the files and folders again before sending another message.")
-                        }
-                        return
-                    }
-                    guard model.supportsLocalFiles else {
-                        throw Abort(.badRequest, reason: "Select an available local model before attaching files or folders.")
-                    }
-                    guard (state.pendingChatAttachments?.count ?? 0) < PendingChatAttachments.maximumPendingMessages else {
-                        throw Abort(.conflict, reason: "Finish or cancel some existing messages with attachments and try again.")
-                    }
-                }
-                state.app.threads[index].messages.append(message)
-                if input.modelID != nil { state.app.threads[index].modelID = model.id }
-                var task = WorkItem(
-                    title: "Reply to \(state.app.threads[index].title)", instruction: text,
-                    threadID: id, projectID: state.app.threads[index].projectID, modelID: model.id,
-                    kind: .conversation, approvedCloud: !model.kind.isLocal && input.approveCloud == true
-                )
-                task.cloudCredentialRevision = state.app.cloudConnection(for: model)?.credentialRevision
-                task.computerObservationID = input.computerObservation == nil ? nil : message.id
-                task.toolkitGrant = toolkitGrant
-                task.toolkitMailGrant = mailGrant
-                state.app.tasks.append(task)
-                state.replyMessages[task.id] = message.id
-                if !attachments.isEmpty {
-                    if state.pendingChatAttachments == nil { state.pendingChatAttachments = [:] }
-                    state.pendingChatAttachments?[task.id] = PendingChatAttachments(deviceID: deviceID, files: attachments)
+                do { try CloudBoundary.validate(text) } catch {
+                    throw Abort(.badRequest, reason: error.localizedDescription)
                 }
             }
-        } catch {
-            if input.computerObservation != nil { await jobs.discardComputerObservation(message.id) }
-            throw error
-        }
-    }
-
-    func createProject(_ input: NewProject) async throws -> AppState {
-        let name = try Self.required(input.name, max: 120)
-        let projectID = UUID()
-        let directory: URL
-        if let path = input.directory, !path.isEmpty {
-            guard path.hasPrefix("/") else { throw Abort(.badRequest, reason: "Use an absolute path on the server.") }
-            directory = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-            let privateData = host.directory.path.precomposedStringWithCanonicalMapping.lowercased()
-            let selected = directory.path.precomposedStringWithCanonicalMapping.lowercased()
-            guard selected != "/", selected != privateData,
-                  !privateData.hasPrefix(selected + "/"), !selected.hasPrefix(privateData + "/"),
-                  !directory.pathComponents.contains(where: ProjectFiles.isProtectedComponent) else {
-                throw Abort(.badRequest, reason: "Choose a working directory separate from Aides data.")
+            if !attachments.isEmpty {
+                let ids = Set(labels.map(\.id))
+                if let existing = state.app.threads[index].messages.first(where: { previous in
+                    previous.attachments?.contains(where: { ids.contains($0.id) }) == true
+                }) {
+                    guard existing.text == text, existing.attachments == labels else {
+                        throw Abort(.conflict, reason: "Select the files and folders again before sending another message.")
+                    }
+                    return
+                }
+                guard model.supportsLocalFiles else {
+                    throw Abort(.badRequest, reason: "Select an available local model before attaching files or folders.")
+                }
+                guard (state.pendingChatAttachments?.count ?? 0) < PendingChatAttachments.maximumPendingMessages else {
+                    throw Abort(.conflict, reason: "Finish or cancel some existing messages with attachments and try again.")
+                }
             }
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-                throw Abort(.badRequest, reason: "The server cannot find that directory.")
+            state.app.threads[index].messages.append(message)
+            if input.modelID != nil { state.app.threads[index].modelID = model.id }
+            var reply = WorkItem(
+                title: "Reply to \(state.app.threads[index].title)", instruction: text,
+                threadID: id, modelID: model.id, kind: .conversation, approvedCloud: !model.kind.isLocal
+            )
+            reply.cloudCredentialRevision = state.app.cloudConnection(for: model)?.credentialRevision
+            state.app.tasks.append(reply)
+            state.replyMessages[reply.id] = message.id
+            if !attachments.isEmpty {
+                state.pendingChatAttachments = (state.pendingChatAttachments ?? [:])
+                state.pendingChatAttachments?[reply.id] = PendingChatAttachments(deviceID: deviceID, files: attachments)
             }
-        } else {
-            directory = host.directory.appending(path: "Projects/\(projectID.uuidString)", directoryHint: .isDirectory)
-        }
-        let createsDirectory = input.directory?.isEmpty != false
-        if createsDirectory {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        }
-        do {
-            return try await change { state in
-                let project = Project(name: name, directory: directory.path)
-                state.app.projects.append(project)
-                state.app.threads.append(Conversation(title: name, role: .project, projectID: project.id))
-            }
-        } catch {
-            if createsDirectory { try? FileManager.default.removeItem(at: directory) }
-            throw error
-        }
-    }
-
-    func watchProject(_ id: UUID, enabled: Bool) async throws -> AppState {
-        try await change { state in
-            guard let index = state.app.projects.firstIndex(where: { $0.id == id }) else { throw Abort(.notFound) }
-            state.app.projects[index].watching = enabled
-            if !enabled { state.watchedProjects?.removeValue(forKey: id) }
         }
     }
 
@@ -382,7 +255,7 @@ struct AidesService: Sendable {
         let result = try await change { state in
             if let id = input.defaultModelID, id != state.app.settings.defaultModelID {
                 guard let index = state.app.models.firstIndex(where: { $0.id == id && $0.kind.isLocal && $0.canRun }) else {
-                    throw Abort(.badRequest, reason: "The automation model must be local.")
+                    throw Abort(.badRequest, reason: "The default chat model must be local.")
                 }
                 if let previous = state.app.models.first(where: {
                     $0.id == state.app.settings.defaultModelID && $0.needsMLXReplacement
@@ -410,56 +283,12 @@ struct AidesService: Sendable {
         return result
     }
 
-    func memories() async -> [MemoryRecord] { await store.snapshot().memory }
-
-    func saveMemory(_ input: NewMemory) async throws -> [MemoryRecord] {
-        let key = try Self.required(input.key, max: 100)
-        let value = try Self.required(input.value, max: 6_000)
-        let scope = input.scope.lowercased()
-        return try await store.update { state in
-            let scopes = state.app.projects.map { "project:\($0.id.uuidString.lowercased())" } +
-                state.app.threads.filter { $0.role == .area }.map { "area:\($0.id.uuidString.lowercased())" }
-            guard scope == "global" || scopes.contains(scope) else { throw Abort(.badRequest, reason: "Unknown memory scope.") }
-            let source: String
-            if let id = input.sourceMessageID {
-                guard state.app.threads.contains(where: { thread in
-                    thread.messages.contains(where: { $0.id == id && $0.role == .user })
-                }) else { throw Abort(.notFound, reason: "The original user message is unavailable.") }
-                source = "User message \(id.uuidString)"
-            } else {
-                source = "User entry"
-            }
-            if let index = state.memory.firstIndex(where: { $0.scope == scope && $0.key.caseInsensitiveCompare(key) == .orderedSame }) {
-                state.memory[index].value = value
-                state.memory[index].sensitivity = input.sensitivity
-                state.memory[index].source = source
-                state.memory[index].updatedAt = .now
-            } else {
-                state.memory.append(MemoryRecord(key: key, value: value, scope: scope, source: source, sensitivity: input.sensitivity))
-            }
-            state.revise()
-            return state.memory
-        }
-    }
-
-    func deleteMemory(_ id: UUID) async throws -> [MemoryRecord] {
-        try await store.update { state in
-            state.memory.removeAll { $0.id == id }
-            state.revise()
-            return state.memory
-        }
-    }
-
     func change(_ body: @Sendable (inout ServerState) throws -> Void) async throws -> AppState {
         try await store.update { state in
             try body(&state)
             state.revise()
-            return state.app
+            return state.chatState
         }
-    }
-
-    static func requireProject(_ id: UUID?, in state: ServerState) throws {
-        if let id, !state.app.projects.contains(where: { $0.id == id }) { throw Abort(.notFound, reason: "Project not found.") }
     }
 
     static func optional(_ value: String, max: Int) throws -> String {

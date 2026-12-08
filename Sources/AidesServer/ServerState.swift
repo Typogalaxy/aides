@@ -14,21 +14,21 @@ struct ServerState: Codable, Sendable {
     var memory: [MemoryRecord] = []
     var replyMessages: [UUID: UUID] = [:]
     var pendingChatAttachments: [UUID: PendingChatAttachments]?
-    var watchedProjects: [UUID: ProjectFileSnapshot]?
-    var proposals: [UUID: PendingCodeProposal]?
-    var deviceFiles: DeviceFileState?
-    var computerRuns: [UUID: ComputerStoredRun]?
-    var toolkitAudit: [ToolkitAuditEntry]?
-    var toolkitGitHubWrites: [UUID: ToolkitGitHubWrite]?
-    var toolkitGitHubRetiredWriteIDs: Set<UUID>?
-    var toolkitFeeds: [ToolkitFeed]?
-    var toolkitCommandRuns: [UUID: ToolkitCommandRun]?
-    var toolkitMailWatches: [ToolkitMailWatch]?
-    var toolkitMailArchives: [UUID: ToolkitMailArchive]?
-    var toolkitMailRetiredArchiveIDs: Set<UUID>?
-    var toolkitMailDrafts: [UUID: ToolkitMailDraft]?
-    var toolkitMailRetiredDraftIDs: Set<UUID>?
-    var acceptedScheduleSuggestions: [UUID: UUID]?
+    private var watchedProjects: LegacyWorkspaceValue?
+    private var proposals: LegacyWorkspaceValue?
+    private var deviceFiles: LegacyWorkspaceValue?
+    private var computerRuns: LegacyWorkspaceValue?
+    private var toolkitAudit: LegacyWorkspaceValue?
+    private var toolkitGitHubWrites: LegacyWorkspaceValue?
+    private var toolkitGitHubRetiredWriteIDs: LegacyWorkspaceValue?
+    private var toolkitFeeds: LegacyWorkspaceValue?
+    private var toolkitCommandRuns: LegacyWorkspaceValue?
+    private var toolkitMailWatches: LegacyWorkspaceValue?
+    private var toolkitMailArchives: LegacyWorkspaceValue?
+    private var toolkitMailRetiredArchiveIDs: LegacyWorkspaceValue?
+    private var toolkitMailDrafts: LegacyWorkspaceValue?
+    private var toolkitMailRetiredDraftIDs: LegacyWorkspaceValue?
+    private var acceptedScheduleSuggestions: LegacyWorkspaceValue?
     // Legacy connections fall back to per-model key files until their key is replaced.
     var cloudCredentialIDs: [UUID: UUID]?
 
@@ -40,24 +40,52 @@ struct ServerState: Codable, Sendable {
             !app.settings.preference.isEmpty || app.settings.preferenceRevision != 0 || app.metrics.requests != 0
         let hasPairingsOrActivity = app.devices.contains { $0.id != deviceID } ||
             tokenOwners.values.contains { $0 != deviceID } || pendingChatAttachments?.isEmpty == false ||
-            watchedProjects?.isEmpty == false || proposals?.isEmpty == false ||
-            computerRuns?.isEmpty == false || acceptedScheduleSuggestions?.isEmpty == false ||
-            deviceFiles?.grants.isEmpty == false || deviceFiles?.jobs.isEmpty == false ||
-            deviceFiles?.retiredInvocationIDs?.isEmpty == false
-        let hasToolkitData = toolkitAudit?.isEmpty == false || toolkitGitHubWrites?.isEmpty == false ||
-            toolkitGitHubRetiredWriteIDs?.isEmpty == false || toolkitFeeds?.isEmpty == false ||
-            toolkitCommandRuns?.isEmpty == false || toolkitMailWatches?.isEmpty == false ||
-            toolkitMailArchives?.isEmpty == false || toolkitMailRetiredArchiveIDs?.isEmpty == false ||
-            toolkitMailDrafts?.isEmpty == false || toolkitMailRetiredDraftIDs?.isEmpty == false ||
             cloudCredentialIDs?.isEmpty == false
-        return hasWorkspaceContent || hasPairingsOrActivity || hasToolkitData
+        let retiredRecords = [
+            watchedProjects, proposals, deviceFiles, computerRuns, toolkitAudit, toolkitGitHubWrites,
+            toolkitGitHubRetiredWriteIDs, toolkitFeeds, toolkitCommandRuns, toolkitMailWatches,
+            toolkitMailArchives, toolkitMailRetiredArchiveIDs, toolkitMailDrafts, toolkitMailRetiredDraftIDs,
+            acceptedScheduleSuggestions
+        ]
+        return hasWorkspaceContent || hasPairingsOrActivity || retiredRecords.contains { $0?.hasContent == true }
+    }
+
+    func isReply(_ item: WorkItem) -> Bool {
+        item.isChatReply && replyMessages[item.id] != nil
+    }
+
+    var chatState: AppState {
+        var chat = app
+        chat.projects = []
+        chat.schedules = []
+        chat.tasks = app.tasks.filter(isReply)
+        for index in chat.threads.indices {
+            chat.threads[index].messages = chat.threads[index].messages.map(\.forChatClient)
+        }
+        return chat
+    }
+
+    mutating func recoverChatQueue() {
+        for index in app.tasks.indices where !app.tasks[index].status.isTerminal {
+            let item = app.tasks[index]
+            if !isReply(item) {
+                app.tasks[index].status = .cancelled
+                app.tasks[index].error = "Background tasks and tools were removed."
+                app.tasks[index].updatedAt = .now
+                discardChatAttachments(for: item.id)
+            } else if item.status == .running {
+                app.tasks[index].status = .waiting
+                app.tasks[index].error = "The server stopped during this reply. Try again to continue."
+                app.tasks[index].updatedAt = .now
+            }
+        }
     }
 
     private func isEmptySecretary(_ thread: Conversation) -> Bool {
         thread.hasLegacySecretaryTitle && thread.projectID == nil &&
             thread.messages.isEmpty && thread.modelID == nil && thread.archivedAt == nil && thread.report == nil &&
             !app.tasks.contains { $0.threadID == thread.id } && !app.schedules.contains { $0.threadID == thread.id } &&
-            !(computerRuns ?? [:]).values.contains { $0.run.threadID == thread.id }
+            computerRuns?.hasContent != true
     }
 
     mutating func retireSecretary() {

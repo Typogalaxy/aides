@@ -19,16 +19,15 @@ public struct Message: Codable, Identifiable, Sendable {
     public let createdAt: Date
 
     public let scheduleSuggestion: ScheduleSuggestion?
-    public let toolkitSuggestion: ToolkitSuggestion?
-    public let toolkitMailSuggestion: ToolkitMailDraftSuggestion?
+    private let toolkitSuggestion: LegacyWorkspaceValue?
+    private let toolkitMailSuggestion: LegacyWorkspaceValue?
     public let notificationKind: NotificationKind?
     public let hasComputerObservation: Bool?
     public let attachments: [ChatAttachmentLabel]?
 
     public init(
         _ text: String, role: MessageRole, now: Date = .now,
-        scheduleSuggestion: ScheduleSuggestion? = nil, toolkitSuggestion: ToolkitSuggestion? = nil,
-        toolkitMailSuggestion: ToolkitMailDraftSuggestion? = nil, notificationKind: NotificationKind? = nil,
+        scheduleSuggestion: ScheduleSuggestion? = nil, notificationKind: NotificationKind? = nil,
         hasComputerObservation: Bool? = nil, attachments: [ChatAttachmentLabel]? = nil, id: UUID = UUID()
     ) {
         self.id = id
@@ -36,11 +35,18 @@ public struct Message: Codable, Identifiable, Sendable {
         self.role = role
         createdAt = now
         self.scheduleSuggestion = scheduleSuggestion
-        self.toolkitSuggestion = toolkitSuggestion
-        self.toolkitMailSuggestion = toolkitMailSuggestion
+        toolkitSuggestion = nil
+        toolkitMailSuggestion = nil
         self.notificationKind = notificationKind
         self.hasComputerObservation = hasComputerObservation
         self.attachments = attachments
+    }
+
+    public var forChatClient: Message {
+        guard scheduleSuggestion != nil || toolkitSuggestion != nil || toolkitMailSuggestion != nil ||
+                hasComputerObservation != nil else { return self }
+        return Message(text, role: role, now: createdAt, notificationKind: notificationKind,
+                       attachments: attachments, id: id)
     }
 }
 
@@ -140,20 +146,26 @@ public struct WorkItem: Codable, Identifiable, Sendable {
     public var approvedCloud: Bool
     public var sharedMemories: [MemoryRecord]?
     public var computerObservationID: UUID?
-    public var toolkitGrant: ToolkitWorkGrant?
-    public var toolkitMailGrant: ToolkitMailGrant?
-    public var toolkitMailSuggestion: ToolkitMailDraftSuggestion?
-    public var toolkitReceipt: ToolkitWorkReceipt?
-    public var toolkitLocalSelection: ToolkitLocalSelection?
-    public var toolkitLocalDeviceID: UUID?
-    public var toolkitSuggestion: ToolkitSuggestion?
-    public var toolkitSuggestionMessageID: UUID?
+    private var toolkitGrant: LegacyWorkspaceValue?
+    private var toolkitMailGrant: LegacyWorkspaceValue?
+    private var toolkitMailSuggestion: LegacyWorkspaceValue?
+    private var toolkitReceipt: LegacyWorkspaceValue?
+    private var toolkitLocalSelection: LegacyWorkspaceValue?
+    private var toolkitLocalDeviceID: LegacyWorkspaceValue?
+    private var toolkitSuggestion: LegacyWorkspaceValue?
+    private var toolkitSuggestionMessageID: LegacyWorkspaceValue?
     public var status: WorkStatus
     public var scheduledAt: Date?
     public var result: String?
     public var error: String?
     public let createdAt: Date
     public var updatedAt: Date
+
+    public var isChatReply: Bool {
+        kind == .conversation && threadID != nil && parentID == nil && scheduleID == nil && scheduledAt == nil &&
+            computerObservationID == nil && toolkitGrant == nil && toolkitMailGrant == nil &&
+            toolkitReceipt == nil && toolkitLocalSelection == nil && sharedMemories?.isEmpty != false
+    }
 
     public init(
         title: String, instruction: String? = nil, threadID: UUID? = nil, projectID: UUID? = nil,
@@ -291,10 +303,6 @@ public struct AppState: Codable, Sendable {
     public var settings = PreferenceSettings()
     public var metrics = UsageMetrics()
     public var schedules: [WorkSchedule] = []
-
-    public var workerRuns: [WorkItem] {
-        tasks.filter { $0.kind == .analysis || $0.kind == .codeProposal }
-    }
 
     public init() {}
 }

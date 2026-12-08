@@ -71,7 +71,7 @@ struct LocalModelLibraryTests {
             Issue.record("Deleting a model assigned to automation should fail.")
         } catch let abort as Abort {
             #expect(abort.status == .conflict)
-            #expect(abort.reason.contains("automation"))
+            #expect(abort.reason.contains("Default local chat model"))
         }
         #expect(FileManager.default.fileExists(atPath: fixture.weights.path))
 

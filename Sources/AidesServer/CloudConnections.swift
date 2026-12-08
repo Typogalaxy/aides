@@ -46,7 +46,7 @@ extension AidesService {
                 if state.cloudCredentialIDs == nil { state.cloudCredentialIDs = [:] }
                 state.cloudCredentialIDs?[id] = credentialID
                 state.revise()
-                return (state.app, retired)
+                return (state.chatState, retired)
             }
             for old in retired { try? host.deleteAPIKey(for: old) }
             return app
@@ -92,7 +92,7 @@ extension AidesService {
             }
             guard state.app.enableCloudConnection(id) else { throw Abort(.notFound) }
             state.revise()
-            return state.app
+            return state.chatState
         }
     }
 
@@ -108,7 +108,7 @@ extension AidesService {
             state.app.models.removeAll { $0.connectionID == id }
             state.cloudCredentialIDs?.removeValue(forKey: id)
             state.revise()
-            return (state.app, retired)
+            return (state.chatState, retired)
         }
         for keyID in retired { try? host.deleteAPIKey(for: keyID) }
         return app
