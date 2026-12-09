@@ -562,6 +562,8 @@ private struct ChatMessageView: View {
 
 struct NewChatSheet: View {
     let workspace: Workspace
+    let areaID: UUID?
+    let projectID: UUID?
     let onCreated: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -577,12 +579,18 @@ struct NewChatSheet: View {
                     .accessibilityLabel(L10n.text("Title"))
                     .textFieldStyle(.roundedBorder)
             }
+            if let error = workspace.error {
+                Text(L10n.error(error))
+                    .desktopUIFont(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L10n.text("Create")) {
                     Task {
-                        if let id = await workspace.createChat(title.trimmed) {
+                        if let id = await workspace.createChat(title.trimmed, areaID: areaID, projectID: projectID) {
                             dismiss()
                             onCreated(id)
                         }
@@ -590,7 +598,7 @@ struct NewChatSheet: View {
                 }
                 .buttonStyle(.desktopFlatProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(title.trimmed.isEmpty || workspace.isWorking)
+                .disabled(title.trimmed.isEmpty || title.trimmed.count > 120 || workspace.isWorking)
             }
         }
         .padding(22)

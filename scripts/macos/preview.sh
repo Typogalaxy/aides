@@ -40,6 +40,9 @@ cat > "$contents/Info.plist" <<'PLIST'
     <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+if [[ "${AIDES_PREVIEW_WORKSPACE:-0}" == 1 ]]; then
+    plutil -insert AidesPreviewStartsInWorkspace -bool YES "$contents/Info.plist"
+fi
 install -m 755 "$products/AidesDesktop" "$contents/MacOS/AidesDesktop"
 install -m 644 "$script_dir/Resources/AppIcon.icns" "$contents/Resources/AppIcon.icns"
 ditto "$products/Aides_AidesDesktop.bundle" "$contents/Resources/Aides_AidesDesktop.bundle"

@@ -40,6 +40,11 @@ final class Workspace {
         isPreview = preview
         if preview {
             state = CloudPreviewData.initialState()
+            do {
+                try AreaPreviewStore()?.restore(into: &state)
+            } catch {
+                self.error = error.localizedDescription
+            }
             isConnected = true
             isConnectionBusy = false
             localServerStatus = "Local App Server is running."
@@ -579,14 +584,81 @@ final class Workspace {
         }
     }
 
-    func createChat(_ title: String) async -> UUID? {
+    func createArea(name: String, icon: AreaIcon) async -> UUID? {
+        let id = UUID()
+        await perform {
+            if isPreview {
+                try updatePreviewWorkspace { next in
+                    next.areas.append(Area(id: id, name: name, icon: icon, sortOrder: next.areas.count))
+                }
+            } else {
+                try await update(["areas"], AreaCreationRequest(id: id, name: name, icon: icon))
+            }
+        }
+        return state.areas.contains { $0.id == id } ? id : nil
+    }
+
+    func createProject(name: String, areaID: UUID) async -> Bool {
+        let id = UUID()
+        await perform {
+            if isPreview {
+                try updatePreviewWorkspace { next in
+                    next.projects.append(Project(name: name, areaID: areaID, id: id))
+                }
+            } else {
+                try await update(["projects"], ProjectCreationRequest(id: id, name: name, areaID: areaID))
+            }
+        }
+        return state.projects.contains { $0.id == id }
+    }
+
+    func adoptProject(_ projectID: UUID, into areaID: UUID) async {
+        await perform {
+            if isPreview {
+                try updatePreviewWorkspace { next in
+                    guard let index = next.projects.firstIndex(where: { $0.id == projectID && $0.areaID == nil }) else { return }
+                    next.projects[index].areaID = areaID
+                    for chat in next.chats.indices where next.chats[chat].projectID == projectID {
+                        next.chats[chat].areaID = areaID
+                    }
+                }
+            } else {
+                try await update(["projects", projectID.uuidString, "area"], ProjectAdoptionRequest(areaID: areaID))
+            }
+        }
+    }
+
+    func createChat(_ title: String, areaID: UUID? = nil, projectID: UUID? = nil) async -> UUID? {
+        let id = UUID()
         var created: UUID?
         await perform {
+            if isPreview {
+                try updatePreviewWorkspace { next in
+                    next.chats.append(Chat(title: title, role: .task, projectID: projectID, areaID: areaID, id: id))
+                }
+                created = id
+                return
+            }
+            let isHome = areaID == nil && projectID == nil
             let known = Set(state.chats.map(\.id))
-            try await update(["threads"], ChatRequest(title: title))
-            created = state.chats.last { $0.title == title && !known.contains($0.id) }?.id
+            try await update([isHome ? "threads" : "chats"], ChatRequest(id: id, title: title, projectID: projectID, areaID: areaID))
+            if state.chats.contains(where: { $0.id == id }) {
+                created = id
+            } else if isHome {
+                created = state.chats.last {
+                    $0.title == title && $0.projectID == nil && $0.areaID == nil && !known.contains($0.id)
+                }?.id
+            }
         }
         return created
+    }
+
+    private func updatePreviewWorkspace(_ edit: (inout AppState) -> Void) throws {
+        var next = state
+        edit(&next)
+        next.revision += 1
+        try AreaPreviewStore()?.save(next)
+        apply(next)
     }
 
     func selectModel(_ modelID: UUID, in chatID: UUID) async {
@@ -693,7 +765,24 @@ private struct EmptyRequest: Encodable {}
 private struct HealthResponse: Decodable & Sendable { let status: String }
 private struct PairRequest: Encodable { let code: String; let name: String }
 private struct InviteResponse: Decodable & Sendable { let code: String }
-private struct ChatRequest: Encodable { let title: String; let role = "task" }
+private struct AreaCreationRequest: Encodable {
+    let id: UUID
+    let name: String
+    let icon: AreaIcon
+}
+private struct ProjectCreationRequest: Encodable {
+    let id: UUID
+    let name: String
+    let areaID: UUID
+}
+private struct ProjectAdoptionRequest: Encodable { let areaID: UUID }
+private struct ChatRequest: Encodable {
+    let id: UUID
+    let title: String
+    let role = "task"
+    let projectID: UUID?
+    let areaID: UUID?
+}
 private struct ArchiveRequest: Encodable { let report: String }
 private struct ChatGPTAction: Encodable {}
 private struct ChatGPTSignIn: Decodable { let url: URL }

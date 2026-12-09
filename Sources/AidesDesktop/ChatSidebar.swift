@@ -135,10 +135,20 @@ struct ChatSidebar: View {
     }
 
     private func chatRow(_ chat: Chat, icon: String? = nil) -> some View {
-        let selected = selection == chat.id
-        return Button {
+        ChatSidebarRow(chat: chat, selected: selection == chat.id, icon: icon) {
             selection = chat.id
-        } label: {
+        }
+    }
+}
+
+struct ChatSidebarRow: View {
+    let chat: Chat
+    let selected: Bool
+    var icon: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             Label(chatTitle(chat), systemImage: icon ?? chat.icon)
                 .desktopUIFont(.body, weight: selected ? .medium : .regular)
                 .foregroundStyle(.primary)
