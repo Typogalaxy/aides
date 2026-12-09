@@ -35,35 +35,9 @@ func configureRoutes(_ app: Application, service: AidesService) {
         _ = try await service.authenticatedDevice(request)
         return try await json(service.revoke(id(request)))
     }
-    api.post("threads") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.createThread(decode(NewThread.self, request)))
-    }
-    api.post("threads", ":id", "model") { request in
-        let device = try await service.authenticatedDevice(request)
-        let input = try decode(ConversationModelSelection.self, request)
-        return try await json(service.selectConversationModel(input.modelID, in: id(request), deviceID: device))
-    }
-    api.on(.POST, "threads", ":id", "messages", body: .collect(maxSize: "768kb")) { request in
-        let device = try await service.authenticatedDevice(request)
-        let input = try decode(NewMessage.self, request)
-        guard input.attachments?.isEmpty != false else {
-            throw Abort(.badRequest, reason: "Use the attachment endpoint to send images or files.")
-        }
-        return try await json(service.message(in: id(request), input: input, deviceID: device))
-    }
-    api.on(.POST, "threads", ":id", "attachment-messages", body: .collect(maxSize: "2mb")) { request in
-        let device = try await service.authenticatedDevice(request)
-        let input = try decode(NewMessage.self, request)
-        guard input.attachments?.isEmpty == false else {
-            throw Abort(.badRequest, reason: "Attach at least one item.")
-        }
-        return try await json(service.message(in: id(request), input: input, deviceID: device))
-    }
-    api.post("threads", ":id", "archive") { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.archive(id: id(request), report: decode(ArchiveThread.self, request).report))
-    }
+    registerChatRoutes(api.grouped("chats"), service: service)
+    // Older desktop clients still use the original endpoint names.
+    registerChatRoutes(api.grouped("threads"), service: service)
     api.post("settings") { request in
         _ = try await service.authenticatedDevice(request)
         return try await json(service.updateSettings(decode(SettingsChange.self, request)))
@@ -89,8 +63,40 @@ func configureRoutes(_ app: Application, service: AidesService) {
     }
     api.post("tasks", ":id", "model") { request in
         _ = try await service.authenticatedDevice(request)
-        let input = try decode(ConversationModelSelection.self, request)
+        let input = try decode(ChatModelSelection.self, request)
         return try await json(service.rebindTaskModel(id(request), to: input.modelID))
+    }
+}
+
+private func registerChatRoutes(_ api: RoutesBuilder, service: AidesService) {
+    api.post { request in
+        _ = try await service.authenticatedDevice(request)
+        return try await json(service.createChat(decode(NewChat.self, request)))
+    }
+    api.post(":id", "model") { request in
+        let device = try await service.authenticatedDevice(request)
+        let input = try decode(ChatModelSelection.self, request)
+        return try await json(service.selectChatModel(input.modelID, in: id(request), deviceID: device))
+    }
+    api.on(.POST, ":id", "messages", body: .collect(maxSize: "768kb")) { request in
+        let device = try await service.authenticatedDevice(request)
+        let input = try decode(NewMessage.self, request)
+        guard input.attachments?.isEmpty != false else {
+            throw Abort(.badRequest, reason: "Use the attachment endpoint to send images or files.")
+        }
+        return try await json(service.message(in: id(request), input: input, deviceID: device))
+    }
+    api.on(.POST, ":id", "attachment-messages", body: .collect(maxSize: "2mb")) { request in
+        let device = try await service.authenticatedDevice(request)
+        let input = try decode(NewMessage.self, request)
+        guard input.attachments?.isEmpty == false else {
+            throw Abort(.badRequest, reason: "Attach at least one item.")
+        }
+        return try await json(service.message(in: id(request), input: input, deviceID: device))
+    }
+    api.post(":id", "archive") { request in
+        _ = try await service.authenticatedDevice(request)
+        return try await json(service.archive(id: id(request), report: decode(ArchiveChat.self, request).report))
     }
 }
 

@@ -395,8 +395,8 @@ final class Workspace {
         }
     }
 
-    func replyPreview(for threadID: UUID) -> ReplyPreview? {
-        guard let preview = activeReplyPreview, preview.threadID == threadID,
+    func replyPreview(for chatID: UUID) -> ReplyPreview? {
+        guard let preview = activeReplyPreview, preview.chatID == chatID,
               state.tasks.contains(where: { $0.id == preview.id && $0.status == .running }) else { return nil }
         return preview
     }
@@ -579,30 +579,30 @@ final class Workspace {
         }
     }
 
-    func createConversation(_ title: String) async -> UUID? {
+    func createChat(_ title: String) async -> UUID? {
         var created: UUID?
         await perform {
-            let known = Set(state.threads.map(\.id))
-            try await update(["threads"], ThreadRequest(title: title))
-            created = state.threads.last { $0.title == title && !known.contains($0.id) }?.id
+            let known = Set(state.chats.map(\.id))
+            try await update(["threads"], ChatRequest(title: title))
+            created = state.chats.last { $0.title == title && !known.contains($0.id) }?.id
         }
         return created
     }
 
-    func selectModel(_ modelID: UUID, in conversationID: UUID) async {
+    func selectModel(_ modelID: UUID, in chatID: UUID) async {
         await perform {
-            try await update(["threads", conversationID.uuidString, "model"], ChatModelSelection(modelID: modelID))
+            try await update(["threads", chatID.uuidString, "model"], ChatModelSelection(modelID: modelID))
         }
     }
 
     func send(
-        _ message: String, in conversationID: UUID, modelID: UUID, approveCloud: Bool,
+        _ message: String, in chatID: UUID, modelID: UUID, approveCloud: Bool,
         attachments: [ChatFileAttachment] = []
     ) async -> Bool {
         var sent = false
         await perform {
             try await update(
-                ["threads", conversationID.uuidString, attachments.isEmpty ? "messages" : "attachment-messages"],
+                ["threads", chatID.uuidString, attachments.isEmpty ? "messages" : "attachment-messages"],
                 MessageRequest(
                     text: message, modelID: modelID, approveCloud: approveCloud,
                     attachments: attachments.isEmpty ? nil : attachments
@@ -693,7 +693,7 @@ private struct EmptyRequest: Encodable {}
 private struct HealthResponse: Decodable & Sendable { let status: String }
 private struct PairRequest: Encodable { let code: String; let name: String }
 private struct InviteResponse: Decodable & Sendable { let code: String }
-private struct ThreadRequest: Encodable { let title: String; let role = "task" }
+private struct ChatRequest: Encodable { let title: String; let role = "task" }
 private struct ArchiveRequest: Encodable { let report: String }
 private struct ChatGPTAction: Encodable {}
 private struct ChatGPTSignIn: Decodable { let url: URL }

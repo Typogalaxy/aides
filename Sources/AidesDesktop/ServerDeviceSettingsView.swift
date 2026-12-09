@@ -75,7 +75,7 @@ struct ServerDeviceSettingsView: View {
                 Task { await switchToRemote(connection, confirmed: true) }
             }
         } message: { _ in
-            Text(L10n.text("After the remote server is verified, Aides permanently deletes this Mac’s local conversations, tasks and schedules, projects and Aides-managed project files, memories, profile, model and tool settings, credentials and authorizations. Linked folders and files outside the workspace are kept."))
+            Text(L10n.text("After the remote server is verified, Aides permanently deletes this Mac’s local chats, tasks and schedules, projects and Aides-managed project files, memories, profile, model and tool settings, credentials and authorizations. Linked folders and files outside the workspace are kept."))
         }
         .confirmationDialog(L10n.text("Revoke this device?"), isPresented: Binding(
             get: { revoking != nil },

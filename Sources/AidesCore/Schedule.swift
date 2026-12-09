@@ -7,7 +7,7 @@ public enum RepeatRule: String, Codable, Sendable {
 public struct WorkSchedule: Codable, Identifiable, Sendable {
     public let id: UUID
     public let title: String
-    public let threadID: UUID?
+    public let chatID: UUID?
     public let projectID: UUID?
     public var modelID: UUID?
     public let kind: WorkKind
@@ -17,13 +17,18 @@ public struct WorkSchedule: Codable, Identifiable, Sendable {
     public var nextRun: Date?
     public var paused: Bool
 
+    private enum CodingKeys: String, CodingKey {
+        case id, title, chatID = "threadID", projectID, modelID, kind, repeatRule
+        case timeZone, firstRun, nextRun, paused
+    }
+
     public init(
-        title: String, threadID: UUID?, projectID: UUID?, modelID: UUID?, kind: WorkKind,
+        title: String, chatID: UUID?, projectID: UUID?, modelID: UUID?, kind: WorkKind,
         repeatRule: RepeatRule, timeZone: TimeZone, firstRun: Date
     ) {
         id = UUID()
         self.title = title
-        self.threadID = threadID
+        self.chatID = chatID
         self.projectID = projectID
         self.modelID = modelID
         self.kind = kind

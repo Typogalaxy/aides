@@ -13,10 +13,10 @@ import Vapor
             let connection = try #require(saved.cloudConnections?.first)
             #expect(connection.method == method)
             #expect(!connection.isEnabled)
-            #expect(saved.conversationModels.isEmpty)
+            #expect(saved.chatModels.isEmpty)
             #expect(!String(decoding: try AppJSON.encoder().encode(saved), as: UTF8.self).contains("valid-key"))
             let enabled = try await service.enableCloudConnection(connection.id, deviceID: device)
-            let model = try #require(enabled.conversationModels.first)
+            let model = try #require(enabled.chatModels.first)
             #expect(model.endpoint == method.endpoint)
             #expect(enabled.cloudConnection(for: model)?.method == method)
             if method.isInteractiveOnly {
@@ -34,10 +34,10 @@ import Vapor
             let other = try await add(.miniMaxKey, service: service, device: first)
             _ = try await service.enableCloudConnection(other.id, deviceID: first)
             let current = try await service.enableCloudConnection(standard.id, deviceID: first)
-            let standardModel = try #require(current.conversationModels.first { $0.connectionID == standard.id })
-            let created = try await service.createThread(.init(title: "Fixture chat", role: .task, projectID: nil))
-            let dialog = try #require(created.threads.first)
-            _ = try await service.selectConversationModel(standardModel.id, in: dialog.id, deviceID: first)
+            let standardModel = try #require(current.chatModels.first { $0.connectionID == standard.id })
+            let created = try await service.createChat(.init(title: "Fixture chat", role: .task, projectID: nil))
+            let dialog = try #require(created.chats.first)
+            _ = try await service.selectChatModel(standardModel.id, in: dialog.id, deviceID: first)
             let rejectedMessages: [(String, Bool, HTTPResponseStatus)] = [
                 ("Unapproved cloud message", false, .forbidden),
                 ("sk-proj-" + String(repeating: "A", count: 24), true, .badRequest),
@@ -53,7 +53,7 @@ import Vapor
                 }
             }
             let guarded = await service.store.snapshot().app
-            #expect(guarded.threads.first?.messages.isEmpty == true)
+            #expect(guarded.chats.first?.messages.isEmpty == true)
             #expect(guarded.tasks.isEmpty)
 
             await #expect(throws: (any Error).self) {
@@ -68,9 +68,9 @@ import Vapor
             }
 
             let switched = try await service.enableCloudConnection(plan.id, deviceID: second)
-            #expect(switched.threads.first?.modelID == standardModel.id)
+            #expect(switched.chats.first?.modelID == standardModel.id)
             #expect(!switched.canUse(standardModel, interactively: true))
-            #expect(switched.conversationModels.first { $0.connectionID == plan.id }?.id != standardModel.id)
+            #expect(switched.chatModels.first { $0.connectionID == plan.id }?.id != standardModel.id)
 
             // The catalog mock above gives both Qwen methods the exact same
             // upstream slug. Stable local IDs still keep the billing route distinct.
@@ -86,7 +86,7 @@ import Vapor
             )
             #expect(replaced.models.contains { $0.id == standardModel.id })
             let removed = try await service.removeCloudConnection(standard.id, deviceID: first)
-            #expect(removed.threads.first?.modelID == standardModel.id)
+            #expect(removed.chats.first?.modelID == standardModel.id)
             #expect(!removed.models.contains { $0.id == standardModel.id })
         }
     }
@@ -139,7 +139,7 @@ import Vapor
             #expect(!chat.isEnabled)
             #expect(saved.cloudConnections?.first { $0.id == api.id }?.isEnabled == true)
             let enabled = try await service.enableCloudConnection(chat.id, deviceID: device)
-            #expect(enabled.conversationModels.map(\.model) == ["example-chat"])
+            #expect(enabled.chatModels.map(\.model) == ["example-chat"])
 
             let reconnect = try await service.chatGPT.start(deviceID: device, replace: true)
             let reconnectToken = try #require(URLComponents(url: reconnect, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value)
@@ -147,17 +147,17 @@ import Vapor
                 try await service.chatGPT.finish(state: reconnectToken, code: "denied", issuedClient: nil, denied: false)
             }
             let stillActive = await service.store.snapshot().app
-            #expect(stillActive.conversationModels.first?.id == enabled.conversationModels.first?.id)
+            #expect(stillActive.chatModels.first?.id == enabled.chatModels.first?.id)
             let failure = await service.chatGPT.signInFailure(deviceID: device)
             #expect(failure != nil)
             let cleared = try await service.removeCloudConnection(chat.id, deviceID: device)
-            #expect(cleared.conversationModels.isEmpty)
+            #expect(cleared.chatModels.isEmpty)
             let next = try await service.chatGPT.start(deviceID: device, replace: false)
             let newToken = try #require(URLComponents(url: next, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value)
             try await service.chatGPT.finish(state: newToken, code: "approved", issuedClient: nil, denied: false)
             let addedAgain = await service.store.snapshot().app
             #expect(addedAgain.cloudConnections?.first { $0.method == .chatGPTSubscription }?.id != chat.id)
-            #expect(addedAgain.conversationModels.isEmpty)
+            #expect(addedAgain.chatModels.isEmpty)
         }
     }
 
@@ -171,16 +171,16 @@ import Vapor
         let oldStore = try StateStore(directory: host.directory, defaultState: ServerState())
         try host.saveAPIKey("legacy-key", for: model.id)
         try await oldStore.update { state in
-            state.app.threads = [Conversation(title: "Saved chat", role: .task)]
-            state.app.threads[0].modelID = model.id
-            state.app.threads[0].messages.append(Message("Saved conversation", role: .user))
+            state.app.chats = [Chat(title: "Saved chat", role: .task)]
+            state.app.chats[0].modelID = model.id
+            state.app.chats[0].messages.append(Message("Saved chat", role: .user))
             state.app.models = [model, oldCLI]
         }
         let service = try await AidesService(host: host, cloudCatalog: Self.models)
         let migrated = await service.store.snapshot()
-        #expect(migrated.app.threads.first?.messages.first?.text == "Saved conversation")
-        #expect(migrated.app.threads.first?.modelID == model.id)
-        #expect(migrated.app.conversationModels.map(\.id) == [model.id])
+        #expect(migrated.app.chats.first?.messages.first?.text == "Saved chat")
+        #expect(migrated.app.chats.first?.modelID == model.id)
+        #expect(migrated.app.chatModels.map(\.id) == [model.id])
         #expect(migrated.app.models.contains { $0.id == oldCLI.id })
         #expect(try host.apiKey(for: model.id) == "legacy-key")
     }

@@ -5,7 +5,7 @@ struct PairingRequest: Decodable { let code: String; let name: String }
 struct PairingResult: Encodable { let token: String; let deviceID: UUID }
 struct InviteResult: Encodable { let code: String }
 struct HealthResult: Encodable { let status = "ok" }
-struct NewThread: Decodable { let title: String; let role: ConversationRole; let projectID: UUID? }
+struct NewChat: Decodable { let title: String; let role: ChatRole; let projectID: UUID? }
 struct NewMessage: Decodable {
     let text: String
     let modelID: UUID?
@@ -15,8 +15,8 @@ struct NewMessage: Decodable {
     let toolkitResourceID: UUID?
     let toolkitMailAccountID: String?
 }
-struct ConversationModelSelection: Decodable { let modelID: UUID }
-struct ArchiveThread: Decodable { let report: String }
+struct ChatModelSelection: Decodable { let modelID: UUID }
+struct ArchiveChat: Decodable { let report: String }
 struct SettingsChange: Decodable {
     let defaultModelID: UUID?
     let reviewModelID: UUID?

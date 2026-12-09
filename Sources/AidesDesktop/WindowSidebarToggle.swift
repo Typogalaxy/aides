@@ -21,7 +21,7 @@ struct WindowSidebarToggle: View {
                 .offset(x: center.x - buttonSize.width / 2, y: center.y - buttonSize.height / 2)
                 .help(L10n.text("Toggle sidebar"))
                 .accessibilityLabel(L10n.text("Toggle sidebar"))
-                .accessibilityIdentifier("conversation-sidebar-toggle")
+                .accessibilityIdentifier("chat-sidebar-toggle")
                 .keyboardShortcut("s", modifiers: [.command, .control])
             }
             .ignoresSafeArea(.container, edges: .top)

@@ -53,7 +53,8 @@ public enum LocalModelInstallStatus: String, Codable, Sendable {
 
 public enum LocalModelReferenceKind: String, Codable, Sendable {
     case automation = "secretary" // Keep the existing wire value for paired clients.
-    case review, conversation, task, schedule, computer
+    case chat = "conversation"
+    case review, task, schedule, computer
 }
 
 public struct LocalModelReference: Hashable, Codable, Sendable {

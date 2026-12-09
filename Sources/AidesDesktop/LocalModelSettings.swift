@@ -66,7 +66,7 @@ struct LocalModelsSettings: View {
             }
             Button(L10n.text("Cancel"), role: .cancel) {}
         } message: { item in
-            Text(L10n.text("Delete \(item.modelName) (\(item.variant.name)) from the Mac running App Server? Existing conversations and task history are kept."))
+            Text(L10n.text("Delete \(item.modelName) (\(item.variant.name)) from the Mac running App Server? Existing chats and task history are kept."))
         }
     }
 
@@ -245,7 +245,7 @@ private extension LocalModelReference {
         let role: String = switch kind {
         case .automation: L10n.text("Local automation model")
         case .review: L10n.text("Local review model")
-        case .conversation: L10n.text("Conversation")
+        case .chat: L10n.text("Chat")
         case .task: L10n.text("Task")
         case .schedule: L10n.text("Scheduled task")
         case .computer: L10n.text("Computer Use")

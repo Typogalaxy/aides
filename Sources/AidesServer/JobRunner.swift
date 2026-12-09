@@ -14,14 +14,14 @@ actor JobRunner {
     private struct ReplyDraft: Sendable {
         let id: UUID
         let attemptID = UUID()
-        let threadID: UUID
+        let chatID: UUID
         let originMessageID: UUID
         var text = ""
 
         var preview: ReplyPreview? {
             guard !text.isEmpty else { return nil }
             return ReplyPreview(
-                id: id, attemptID: attemptID, threadID: threadID, originMessageID: originMessageID, text: text
+                id: id, attemptID: attemptID, chatID: chatID, originMessageID: originMessageID, text: text
             )
         }
 
@@ -175,10 +175,10 @@ actor JobRunner {
         var system = "You are Aides. Be precise, label assumptions, and never claim an action has happened unless you have evidence."
         var messages = cloudHistory + [ModelMessage(role: .user, text: input)]
         var discardableHistoryCount = 0
-        if model.kind.isLocal, let thread = snapshot.app.threads.first(where: { $0.id == work.threadID }) {
+        if model.kind.isLocal, let chat = snapshot.app.chats.first(where: { $0.id == work.chatID }) {
             let replyTo = snapshot.replyMessages[work.id]
             let context = ContextBuilder.build(
-                for: thread, through: replyTo, question: work.instruction,
+                for: chat, through: replyTo, question: work.instruction,
                 preference: snapshot.app.settings.preference
             )
             system += "\n" + context.notes
@@ -194,8 +194,8 @@ actor JobRunner {
             discardableHistoryCount = max(0, history.count - 1)
         }
         if let origin = snapshot.replyMessages[work.id],
-           let thread = snapshot.app.threads.first(where: { $0.id == work.threadID }),
-           let labels = thread.messages.first(where: { $0.id == origin })?.attachments, !labels.isEmpty {
+           let chat = snapshot.app.chats.first(where: { $0.id == work.chatID }),
+           let labels = chat.messages.first(where: { $0.id == origin })?.attachments, !labels.isEmpty {
             let current = await store.snapshot()
             guard activeModel.supportsLocalFiles,
                   let pending = current.pendingChatAttachments?[work.id],
@@ -231,10 +231,10 @@ actor JobRunner {
             cloudMethod: connection?.method,
             discardableHistoryCount: discardableHistoryCount
         )
-        guard let threadID = work.threadID, let origin = snapshot.replyMessages[work.id] else {
+        guard let chatID = work.chatID, let origin = snapshot.replyMessages[work.id] else {
             throw StorageError("The original chat message is unavailable.")
         }
-        replyDraft = ReplyDraft(id: work.id, threadID: threadID, originMessageID: origin)
+        replyDraft = ReplyDraft(id: work.id, chatID: chatID, originMessageID: origin)
         if provider == .mlx {
             let client = self.client
             return try await localModels.withModel(activeModel) { [weak self] location in
@@ -249,18 +249,18 @@ actor JobRunner {
     }
 
     private func approvedCloudHistory(for work: WorkItem, in snapshot: ServerState) -> [ModelMessage] {
-        guard let thread = snapshot.app.threads.first(where: { $0.id == work.threadID }),
+        guard let chat = snapshot.app.chats.first(where: { $0.id == work.chatID }),
               let origin = snapshot.replyMessages[work.id],
-              let cutoff = thread.messages.firstIndex(where: { $0.id == origin }) else { return [] }
+              let cutoff = chat.messages.firstIndex(where: { $0.id == origin }) else { return [] }
 
         // Only replay turns previously sent to this exact model and credential connection.
         let prior = snapshot.app.tasks.filter {
-            $0.threadID == thread.id && $0.kind == .conversation && $0.modelID == work.modelID &&
+            $0.chatID == chat.id && $0.kind == .chat && $0.modelID == work.modelID &&
                 $0.approvedCloud && $0.status == .completed && $0.cloudCredentialRevision == work.cloudCredentialRevision
         }
         let userIDs = Set(prior.compactMap { snapshot.replyMessages[$0.id] })
         let replyIDs = Set(prior.map(\.id))
-        return thread.messages[..<cutoff].filter {
+        return chat.messages[..<cutoff].filter {
             ($0.role == .user && userIDs.contains($0.id)) || ($0.role == .assistant && replyIDs.contains($0.id))
         }.suffix(12).map {
             ModelMessage(role: $0.role == .assistant ? .assistant : .user, text: $0.text)
@@ -286,10 +286,10 @@ actor JobRunner {
                 state.app.metrics.inputTokens += output.inputTokens ?? 0
                 state.app.metrics.outputTokens += output.outputTokens ?? 0
                 state.app.metrics.networkBytes += output.networkBytes
-                if let thread = state.app.threads.firstIndex(where: { $0.id == work.threadID }),
+                if let chat = state.app.chats.firstIndex(where: { $0.id == work.chatID }),
                    let origin = state.replyMessages[work.id],
-                   let message = state.app.threads[thread].messages.firstIndex(where: { $0.id == origin }) {
-                    state.app.threads[thread].messages.insert(
+                   let message = state.app.chats[chat].messages.firstIndex(where: { $0.id == origin }) {
+                    state.app.chats[chat].messages.insert(
                         Message(output.text, role: .assistant, id: work.id), at: message + 1
                     )
                 }

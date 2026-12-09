@@ -25,17 +25,17 @@ struct LocalModelMigrationTests {
         let old = ModelProfile(name: "Previous 27B", kind: .ollama, endpoint: "http://127.0.0.1:11434",
                                model: "previous-27b", contextLength: 32_768, keepLoaded: true)
         let cloud = CloudConnection(method: .openAIKey, isEnabled: true, modelCount: 1)
-        let draft = Message("Existing conversation", role: .user)
+        let draft = Message("Existing chat", role: .user)
         let store = try StateStore(directory: host.directory, defaultState: ServerState())
         let expected = try await store.update { state -> (UUID, UUID, UUID, UUID) in
-            state.app.threads = [Conversation(title: "Secretary", role: .secretary)]
-            let thread = state.app.threads[0].id
+            state.app.chats = [Chat(title: "Secretary", role: .secretary)]
+            let chat = state.app.chats[0].id
             let project = Project(name: "Preserved project", directory: nil)
             state.app.projects.append(project)
-            state.app.threads[0].messages = [draft]
-            state.app.threads[0].modelID = old.id
-            state.app.threads.append(Conversation(title: "秘书", role: .secretary))
-            state.app.threads.append(Conversation(title: "Secretary", role: .task))
+            state.app.chats[0].messages = [draft]
+            state.app.chats[0].modelID = old.id
+            state.app.chats.append(Chat(title: "秘书", role: .secretary))
+            state.app.chats.append(Chat(title: "Secretary", role: .task))
             state.app.models = [old]
             state.app.settings.defaultModelID = old.id
             state.app.settings.reviewModelID = old.id
@@ -43,14 +43,14 @@ struct LocalModelMigrationTests {
             state.app.cloudConnections = [cloud]
             state.memory = [.init(key: "Fixture", value: "Preserve memory", scope: "global", source: "Fixture", sensitivity: .localOnly)]
             let schedule = WorkSchedule(
-                title: "Preserved schedule", threadID: thread, projectID: nil, modelID: old.id, kind: .analysis,
+                title: "Preserved schedule", chatID: chat, projectID: nil, modelID: old.id, kind: .analysis,
                 repeatRule: .once, timeZone: .gmt, firstRun: .distantFuture
             )
             state.app.schedules = [schedule]
-            let pending = WorkItem(title: "Pending", threadID: thread, modelID: old.id, kind: .conversation)
+            let pending = WorkItem(title: "Pending", chatID: chat, modelID: old.id, kind: .chat)
             state.replyMessages[pending.id] = draft.id
-            let retired = WorkItem(title: "Legacy worker", threadID: thread, modelID: old.id)
-            var completed = WorkItem(title: "History", threadID: thread, modelID: old.id)
+            let retired = WorkItem(title: "Legacy worker", chatID: chat, modelID: old.id)
+            var completed = WorkItem(title: "History", chatID: chat, modelID: old.id)
             completed.status = .completed
             completed.result = "Original result"
             state.app.tasks = [pending, completed, retired]
@@ -60,11 +60,11 @@ struct LocalModelMigrationTests {
 
         let migrated = try await AidesService(host: host)
         let snapshot = await migrated.store.snapshot()
-        #expect(snapshot.app.threads.map(\.title) == ["Conversation", "Secretary"])
-        #expect(snapshot.app.threads[0].messages.first?.id == draft.id)
-        #expect(snapshot.app.threads[0].role == .task)
-        #expect(snapshot.app.schedules.first?.threadID == snapshot.app.threads[0].id)
-        #expect(snapshot.app.threads[0].modelID == old.id)
+        #expect(snapshot.app.chats.map(\.title) == ["Chat", "Secretary"])
+        #expect(snapshot.app.chats[0].messages.first?.id == draft.id)
+        #expect(snapshot.app.chats[0].role == .task)
+        #expect(snapshot.app.schedules.first?.chatID == snapshot.app.chats[0].id)
+        #expect(snapshot.app.chats[0].modelID == old.id)
         #expect(snapshot.app.projects.first?.id == expected.0)
         #expect(snapshot.app.schedules.first?.id == expected.1)
         #expect(snapshot.app.schedules.first?.modelID == old.id)
@@ -76,7 +76,7 @@ struct LocalModelMigrationTests {
         #expect(try host.apiKey(for: cloud.id) == "fixture-key")
         #expect(snapshot.app.models.first?.contextLength == 32_768)
         #expect(snapshot.app.models.first?.keepLoaded == true)
-        #expect(snapshot.app.conversationModels.isEmpty)
+        #expect(snapshot.app.chatModels.isEmpty)
         #expect(snapshot.app.tasks.first(where: { $0.id == expected.2 })?.status == .waiting)
         #expect(snapshot.app.tasks.first(where: { $0.id == expected.3 })?.result == "Original result")
         #expect(snapshot.app.tasks.first { $0.title == "Legacy worker" }?.status == .cancelled)

@@ -23,7 +23,7 @@ extension ModelClient {
             stream: onText != nil, streamOptions: onText.map { _ in .init() }
         )
         // The wire format deliberately contains no executable tools, provider
-        // assistants, file references, hosted search, or upstream conversation ID.
+        // assistants, file references, hosted search, or upstream chat ID.
         if let onText {
             let http = try modelPOST(endpoint, payload: input, headers: headers, accept: "text/event-stream")
             let events = CompatibleChatStream(onText: onText)

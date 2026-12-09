@@ -4,13 +4,14 @@ import SwiftUI
 struct ChatView: View {
     @Environment(\.colorScheme) private var colorScheme
     let workspace: Workspace
-    let conversation: Conversation
+    let chat: Chat
     @Binding var draft: String
     @Binding var draftAttachments: [ChatFileAttachment]
 
     @Environment(\.desktopTypography) private var typography
 
-    private let conversationWidth: CGFloat = 736
+    private let chatWidth: CGFloat = 736
+    private let headerHeight: CGFloat = 45
 
     @ViewState private var showsFilesMenu = false
     @ViewState private var isPickingFiles = false
@@ -20,40 +21,37 @@ struct ChatView: View {
     @ViewState private var isScrollingManually = false
 
     private var availableModels: [ModelProfile] {
-        workspace.state.conversationModels
+        workspace.state.chatModels
     }
 
     private var selectedModel: ModelProfile? {
-        availableModels.first { $0.id == conversation.modelID }
+        availableModels.first { $0.id == chat.modelID }
     }
 
     private var pendingReply: WorkItem? {
         workspace.state.tasks.first {
-            $0.threadID == conversation.id && $0.kind == .conversation && [.queued, .running].contains($0.status)
+            $0.chatID == chat.id && $0.kind == .chat && [.queued, .running].contains($0.status)
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            conversationHeader
-            .padding(.horizontal, 20)
-            .padding(.vertical, 13)
-            Divider()
-
-            if conversation.messages.isEmpty && conversation.archivedAt == nil {
+            if chat.messages.isEmpty && chat.archivedAt == nil {
+                chatHeader
                 Spacer()
                 composerArea
                 Spacer()
             } else {
                 timeline
+                    .overlay(alignment: .top) { chatHeader }
             }
 
-            if let archivedAt = conversation.archivedAt {
+            if let archivedAt = chat.archivedAt {
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.text("Archived \(archivedAt.formatted(.dateTime.year().month(.abbreviated).day().locale(L10n.locale)))"))
                         .desktopUIFont(.caption, weight: .semibold).foregroundStyle(.secondary)
-                    if let report = conversation.report, !report.isEmpty {
+                    if let report = chat.report, !report.isEmpty {
                         ScrollView {
                             Text(report)
                                 .textSelection(.enabled)
@@ -64,48 +62,51 @@ struct ChatView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
-            } else if !conversation.messages.isEmpty {
+            } else if !chat.messages.isEmpty {
                 composerArea
             }
         }
         .sheet(isPresented: $showsArchive) {
-            ArchiveConversationSheet(workspace: workspace, conversation: conversation)
+            ArchiveChatSheet(workspace: workspace, chat: chat)
         }
         .sheet(isPresented: $showsPreference) {
             ReplyPreferenceSheet(workspace: workspace)
         }
     }
 
-    private var conversationHeader: some View {
+    private var chatHeader: some View {
         HStack(spacing: 12) {
-            Text(chatTitle(conversation))
-                .desktopUIFont(.headline)
+            Text(chatTitle(chat))
+                .font(.system(size: typography.contentSize, weight: .regular))
                 .lineLimit(1)
-                .help(chatTitle(conversation))
+                .allowsHitTesting(false)
             Spacer(minLength: 4)
             Menu {
-                if conversation.archivedAt == nil {
-                    Button(L10n.text("Archive conversation")) { showsArchive = true }
+                if chat.archivedAt == nil {
+                    Button(L10n.text("Archive chat")) { showsArchive = true }
                 }
                 Button(L10n.text("Reply preferences…")) { showsPreference = true }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
             .menuIndicator(.hidden)
-            .help(L10n.text("Conversation options"))
-            .accessibilityLabel(L10n.text("Conversation options"))
+            .help(L10n.text("Chat options"))
+            .accessibilityLabel(L10n.text("Chat options"))
         }
+        .padding(.horizontal, 20)
+        .frame(height: headerHeight)
+        .accessibilityIdentifier("chat-header")
     }
 
     private var timeline: some View {
-        let preview = workspace.replyPreview(for: conversation.id)
+        let preview = workspace.replyPreview(for: chat.id)
         let hasPreview = preview.map { draft in
-            conversation.messages.contains { $0.id == draft.originMessageID } &&
-                !conversation.messages.contains { $0.id == draft.id }
+            chat.messages.contains { $0.id == draft.originMessageID } &&
+                !chat.messages.contains { $0.id == draft.id }
         } ?? false
         let isWaiting = preview == nil && pendingReply != nil
-        let lastReply = workspace.state.tasks.last { $0.threadID == conversation.id && $0.kind == .conversation }
-        var messages = conversation.messages
+        let lastReply = workspace.state.tasks.last { $0.chatID == chat.id && $0.kind == .chat }
+        var messages = chat.messages
         if hasPreview, let preview {
             messages.append(Message(preview.text, role: .assistant, id: preview.id))
         }
@@ -124,12 +125,23 @@ struct ChatView: View {
                             replyError(task, error: error)
                         }
                     }
-                    Color.clear.frame(height: 1).id("conversation-end")
+                    Color.clear.frame(height: 1).id("chat-end")
                 }
-                .frame(maxWidth: conversationWidth)
+                .frame(maxWidth: chatWidth)
                 .padding(.horizontal, 28)
                 .padding(.vertical, 34)
                 .frame(maxWidth: .infinity)
+            }
+            .contentMargins(.top, headerHeight, for: .scrollContent)
+            .mask(alignment: .top) {
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        stops: [.init(color: .clear, location: 0.25), .init(color: .black, location: 1)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: headerHeight)
+                    Color.black
+                }
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .onScrollGeometryChange(for: Bool.self) { geometry in
@@ -150,7 +162,7 @@ struct ChatView: View {
             }
             .onChange(of: messages.last?.text) { _, _ in
                 if followsLatestReply, !isScrollingManually {
-                    scroll.scrollTo("conversation-end", anchor: .bottom)
+                    scroll.scrollTo("chat-end", anchor: .bottom)
                 }
             }
         }
@@ -162,15 +174,15 @@ struct ChatView: View {
 
     private var composerArea: some View {
         VStack(spacing: 0) {
-            if conversation.modelID != nil && selectedModel == nil {
-                let legacy = workspace.state.models.contains { $0.id == conversation.modelID && $0.needsMLXReplacement }
+            if chat.modelID != nil && selectedModel == nil {
+                let legacy = workspace.state.models.contains { $0.id == chat.modelID && $0.needsMLXReplacement }
                 Label(legacy ? L10n.text("Choose an MLX model to replace the previous local model.") :
                     L10n.text("The selected model is unavailable. Choose another model before sending."),
                       systemImage: "exclamationmark.circle")
                     .desktopUIFont(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: conversationWidth, alignment: .leading)
+                    .frame(maxWidth: chatWidth, alignment: .leading)
                     .padding(.horizontal, DesktopSurface.pageInset)
                     .padding(.top, 8)
             }
@@ -189,7 +201,7 @@ struct ChatView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            let prompt = L10n.text("Message \(chatTitle(conversation))…")
+            let prompt = L10n.text("Message \(chatTitle(chat))…")
             ChatComposerInput(text: $draft, placeholder: prompt, fontSize: typography.contentSize, send: sendDraft)
                 .padding(.vertical, 4)
                 .padding(.horizontal, 3)
@@ -234,7 +246,7 @@ struct ChatView: View {
         }
         .fixedSize(horizontal: compact, vertical: true)
         .help(selectedModel.map { "\($0.name) · \(workspace.state.billingLabel(for: $0))" } ?? L10n.text("Choose a model before sending"))
-        .accessibilityLabel(L10n.text("Conversation model"))
+        .accessibilityLabel(L10n.text("Chat model"))
         .accessibilityValue(selectedModel.map { L10n.text("\($0.name), \(workspace.state.billingLabel(for: $0))") } ?? L10n.text("Not selected"))
         .disabled(workspace.isWorking)
     }
@@ -252,7 +264,7 @@ struct ChatView: View {
             Section(title) {
                 ForEach(models) { model in
                     Button {
-                        Task { await workspace.selectModel(model.id, in: conversation.id) }
+                        Task { await workspace.selectModel(model.id, in: chat.id) }
                     } label: {
                         if model.id == selectedModel?.id {
                             Label(model.name, systemImage: "checkmark")
@@ -271,7 +283,7 @@ struct ChatView: View {
             if workspace.state.models.contains(where: { $0.id == task.modelID && $0.kind == .chatGPT }) {
                 Link(L10n.text("Manage ChatGPT plan usage"), destination: ChatGPTLinks.usage)
             }
-            if task.status == .waiting, conversation.archivedAt == nil {
+            if task.status == .waiting, chat.archivedAt == nil {
                 if workspace.state.models.contains(where: { $0.id == task.modelID && $0.needsMLXReplacement }) {
                     let models = workspace.state.models.filter(\.supportsLocalFiles)
                     Menu(L10n.text("Choose MLX model")) {
@@ -409,10 +421,10 @@ struct ChatView: View {
         let original = draft
         let message = original.trimmed
         let attachments = draftAttachments
-        let conversationID = conversation.id
+        let chatID = chat.id
         Task {
             if await workspace.send(
-                message, in: conversationID, modelID: selectedModel.id, approveCloud: !selectedModel.kind.isLocal,
+                message, in: chatID, modelID: selectedModel.id, approveCloud: !selectedModel.kind.isLocal,
                 attachments: attachments
             ) {
                 if draft == original { draft = "" }
@@ -548,7 +560,7 @@ private struct ChatMessageView: View {
     }
 }
 
-struct NewConversationSheet: View {
+struct NewChatSheet: View {
     let workspace: Workspace
     let onCreated: (UUID) -> Void
 
@@ -557,7 +569,7 @@ struct NewConversationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            PageHeading(L10n.text("New conversation"))
+            PageHeading(L10n.text("New Chat"))
             VStack(alignment: .leading, spacing: 8) {
                 Text(L10n.text("Title")).desktopUIFont(.callout, weight: .medium)
                 TextField(L10n.text("Title"), text: $title)
@@ -570,7 +582,7 @@ struct NewConversationSheet: View {
                 Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L10n.text("Create")) {
                     Task {
-                        if let id = await workspace.createConversation(title.trimmed) {
+                        if let id = await workspace.createChat(title.trimmed) {
                             dismiss()
                             onCreated(id)
                         }
@@ -586,16 +598,16 @@ struct NewConversationSheet: View {
     }
 }
 
-private struct ArchiveConversationSheet: View {
+private struct ArchiveChatSheet: View {
     let workspace: Workspace
-    let conversation: Conversation
+    let chat: Chat
 
     @Environment(\.dismiss) private var dismiss
     @ViewState private var report = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            PageHeading(L10n.text("Archive conversation"), description: L10n.text("Record the outcome and any work still outstanding."))
+            PageHeading(L10n.text("Archive chat"), description: L10n.text("Record the outcome and any work still outstanding."))
             TextField(L10n.text("Short report"), text: $report, axis: .vertical)
                 .lineLimit(3...7)
                 .textFieldStyle(.roundedBorder)
@@ -604,7 +616,7 @@ private struct ArchiveConversationSheet: View {
                 Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L10n.text("Archive")) {
                     Task {
-                        if await workspace.archive(conversation.id, report: report.trimmed) { dismiss() }
+                        if await workspace.archive(chat.id, report: report.trimmed) { dismiss() }
                     }
                 }
                 .keyboardShortcut(.defaultAction)
@@ -624,7 +636,7 @@ private struct ReplyPreferenceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            PageHeading(L10n.text("Reply preferences"), description: L10n.text("Apply to future replies in every conversation."))
+            PageHeading(L10n.text("Reply preferences"), description: L10n.text("Apply to future replies in every chat."))
             TextField(L10n.text("Global reply preference"), text: $preference, axis: .vertical)
                 .lineLimit(3...8)
                 .textFieldStyle(.roundedBorder)

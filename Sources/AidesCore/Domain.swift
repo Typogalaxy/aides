@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ConversationRole: String, Codable, Sendable {
+public enum ChatRole: String, Codable, Sendable {
     case secretary, area, project, task
 }
 
@@ -53,14 +53,18 @@ public struct Message: Codable, Identifiable, Sendable {
 public struct ReplyPreview: Codable, Identifiable, Sendable {
     public let id: UUID
     public let attemptID: UUID
-    public let threadID: UUID
+    public let chatID: UUID
     public let originMessageID: UUID
     public let text: String
 
-    public init(id: UUID, attemptID: UUID, threadID: UUID, originMessageID: UUID, text: String) {
+    private enum CodingKeys: String, CodingKey {
+        case id, attemptID, chatID = "threadID", originMessageID, text
+    }
+
+    public init(id: UUID, attemptID: UUID, chatID: UUID, originMessageID: UUID, text: String) {
         self.id = id
         self.attemptID = attemptID
-        self.threadID = threadID
+        self.chatID = chatID
         self.originMessageID = originMessageID
         self.text = text
     }
@@ -74,17 +78,17 @@ public struct ReplyPreviewUpdate: Codable, Sendable {
     }
 }
 
-public struct Conversation: Codable, Identifiable, Sendable {
+public struct Chat: Codable, Identifiable, Sendable {
     public let id: UUID
     public private(set) var title: String
-    public var role: ConversationRole
+    public var role: ChatRole
     public let projectID: UUID?
     public var messages: [Message]
     public var modelID: UUID?
     public var archivedAt: Date?
     public var report: String?
 
-    public init(title: String, role: ConversationRole, projectID: UUID? = nil) {
+    public init(title: String, role: ChatRole, projectID: UUID? = nil) {
         id = UUID()
         self.title = title
         self.role = role
@@ -98,7 +102,7 @@ public struct Conversation: Codable, Identifiable, Sendable {
 
     public mutating func retireSecretary() {
         guard role == .secretary else { return }
-        if hasLegacySecretaryTitle { title = "Conversation" }
+        if hasLegacySecretaryTitle { title = "Chat" }
         role = .task
     }
 }
@@ -127,7 +131,8 @@ public enum WorkStatus: String, Codable, Sendable {
 }
 
 public enum WorkKind: String, Codable, Sendable {
-    case conversation, analysis, reminder, review, codeProposal
+    case chat = "conversation"
+    case analysis, reminder, review, codeProposal
     // Retain the serialized kind for historical records from older builds.
     case retiredMail = "mail"
 }
@@ -135,7 +140,7 @@ public enum WorkKind: String, Codable, Sendable {
 public struct WorkItem: Codable, Identifiable, Sendable {
     public let id: UUID
     public let title: String
-    public let threadID: UUID?
+    public let chatID: UUID?
     public let projectID: UUID?
     public var modelID: UUID?
     public var cloudCredentialRevision: Int?
@@ -161,21 +166,29 @@ public struct WorkItem: Codable, Identifiable, Sendable {
     public let createdAt: Date
     public var updatedAt: Date
 
+    private enum CodingKeys: String, CodingKey {
+        case id, title, chatID = "threadID", projectID, modelID, cloudCredentialRevision, kind
+        case parentID, scheduleID, instruction, approvedCloud, sharedMemories, computerObservationID
+        case toolkitGrant, toolkitMailGrant, toolkitMailSuggestion, toolkitReceipt, toolkitLocalSelection
+        case toolkitLocalDeviceID, toolkitSuggestion, toolkitSuggestionMessageID
+        case status, scheduledAt, result, error, createdAt, updatedAt
+    }
+
     public var isChatReply: Bool {
-        kind == .conversation && threadID != nil && parentID == nil && scheduleID == nil && scheduledAt == nil &&
+        kind == .chat && chatID != nil && parentID == nil && scheduleID == nil && scheduledAt == nil &&
             computerObservationID == nil && toolkitGrant == nil && toolkitMailGrant == nil &&
             toolkitReceipt == nil && toolkitLocalSelection == nil && sharedMemories?.isEmpty != false
     }
 
     public init(
-        title: String, instruction: String? = nil, threadID: UUID? = nil, projectID: UUID? = nil,
+        title: String, instruction: String? = nil, chatID: UUID? = nil, projectID: UUID? = nil,
         modelID: UUID? = nil, kind: WorkKind = .analysis, parentID: UUID? = nil,
         scheduleID: UUID? = nil, approvedCloud: Bool = false, scheduledAt: Date? = nil, now: Date = .now
     ) {
         id = UUID()
         self.title = title
         self.instruction = instruction ?? title
-        self.threadID = threadID
+        self.chatID = chatID
         self.projectID = projectID
         self.modelID = modelID
         self.kind = kind
@@ -203,7 +216,7 @@ public enum ProviderKind: String, Codable, Sendable {
 
     public var isLegacyCLI: Bool { self == .codex || self == .claudeCode }
 
-    public var supportsConversation: Bool {
+    public var supportsChat: Bool {
         !isLegacyCLI && self != .ollama
     }
 }
@@ -293,7 +306,7 @@ public struct UsageMetrics: Codable, Sendable {
 
 public struct AppState: Codable, Sendable {
     public var revision: Int = 0
-    public var threads: [Conversation] = []
+    public var chats: [Chat] = []
     public var projects: [Project] = []
     public var tasks: [WorkItem] = []
     public var models: [ModelProfile] = []
@@ -303,6 +316,12 @@ public struct AppState: Codable, Sendable {
     public var settings = PreferenceSettings()
     public var metrics = UsageMetrics()
     public var schedules: [WorkSchedule] = []
+
+    // Preserve the stored and API field names used by previously released clients.
+    private enum CodingKeys: String, CodingKey {
+        case revision, chats = "threads", projects, tasks, models, chatGPTAccount
+        case cloudConnections, devices, settings, metrics, schedules
+    }
 
     public init() {}
 }

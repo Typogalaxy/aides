@@ -91,7 +91,7 @@ struct CloudProviderSettings: View {
                 ModelSettingsError(message: error)
             }
             if connections.isEmpty {
-                Text(L10n.text("Add a cloud provider to make its models available for conversations."))
+                Text(L10n.text("Add a cloud provider to make its models available for chats."))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -123,7 +123,7 @@ struct CloudProviderSettings: View {
             }
             Button(L10n.text("Cancel"), role: .cancel) {}
         } message: { connection in
-            Text(L10n.text("Remove \(connection.method.displayLabel) for \(connection.method.provider.displayLabel)? Existing conversations are kept."))
+            Text(L10n.text("Remove \(connection.method.displayLabel) for \(connection.method.provider.displayLabel)? Existing chats are kept."))
         }
     }
 

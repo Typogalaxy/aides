@@ -6,7 +6,7 @@ import Vapor
 @testable import AidesServer
 
 @Suite struct HostWorkspaceTests {
-    @Test func detectsConfigurationAndPairingsBeforeAnyConversationMessage() async throws {
+    @Test func detectsConfigurationAndPairingsBeforeAnyChatMessage() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         let workspace = HostWorkspace(directory: fixture.directory)

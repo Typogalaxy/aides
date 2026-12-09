@@ -33,7 +33,7 @@ struct ServerState: Codable, Sendable {
     var cloudCredentialIDs: [UUID: UUID]?
 
     func containsUserData(ignoringLocalDevice deviceID: UUID?) -> Bool {
-        let hasWorkspaceContent = app.threads.contains { !isEmptySecretary($0) } || !app.projects.isEmpty || !app.tasks.isEmpty ||
+        let hasWorkspaceContent = app.chats.contains { !isEmptySecretary($0) } || !app.projects.isEmpty || !app.tasks.isEmpty ||
             !app.models.isEmpty || app.chatGPTAccount != nil || app.cloudConnections?.isEmpty == false ||
             !app.schedules.isEmpty || !memory.isEmpty || !replyMessages.isEmpty ||
             app.settings.defaultModelID != nil || app.settings.reviewModelID != nil ||
@@ -59,8 +59,8 @@ struct ServerState: Codable, Sendable {
         chat.projects = []
         chat.schedules = []
         chat.tasks = app.tasks.filter(isReply)
-        for index in chat.threads.indices {
-            chat.threads[index].messages = chat.threads[index].messages.map(\.forChatClient)
+        for index in chat.chats.indices {
+            chat.chats[index].messages = chat.chats[index].messages.map(\.forChatClient)
         }
         return chat
     }
@@ -81,18 +81,18 @@ struct ServerState: Codable, Sendable {
         }
     }
 
-    private func isEmptySecretary(_ thread: Conversation) -> Bool {
-        thread.hasLegacySecretaryTitle && thread.projectID == nil &&
-            thread.messages.isEmpty && thread.modelID == nil && thread.archivedAt == nil && thread.report == nil &&
-            !app.tasks.contains { $0.threadID == thread.id } && !app.schedules.contains { $0.threadID == thread.id } &&
+    private func isEmptySecretary(_ chat: Chat) -> Bool {
+        chat.hasLegacySecretaryTitle && chat.projectID == nil &&
+            chat.messages.isEmpty && chat.modelID == nil && chat.archivedAt == nil && chat.report == nil &&
+            !app.tasks.contains { $0.chatID == chat.id } && !app.schedules.contains { $0.chatID == chat.id } &&
             computerRuns?.hasContent != true
     }
 
     mutating func retireSecretary() {
-        let emptyIDs = Set(app.threads.filter(isEmptySecretary).map(\.id))
-        app.threads.removeAll { emptyIDs.contains($0.id) }
-        for index in app.threads.indices where app.threads[index].role == .secretary {
-            app.threads[index].retireSecretary()
+        let emptyIDs = Set(app.chats.filter(isEmptySecretary).map(\.id))
+        app.chats.removeAll { emptyIDs.contains($0.id) }
+        for index in app.chats.indices where app.chats[index].role == .secretary {
+            app.chats[index].retireSecretary()
         }
         for index in app.models.indices where app.models[index].kind == .mlx && app.models[index].keepLoaded == true {
             app.models[index].keepLoaded = false

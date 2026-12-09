@@ -1,11 +1,11 @@
 import AidesCore
 import SwiftUI
 
-struct ConversationSidebar: View {
-    let conversations: [Conversation]
+struct ChatSidebar: View {
+    let chats: [Chat]
     @Binding var selection: UUID?
-    let canCreateConversation: Bool
-    let newConversation: () -> Void
+    let canCreateChat: Bool
+    let newChat: () -> Void
 
     @ViewState private var query = ""
     @ViewState private var isSearching = false
@@ -17,13 +17,11 @@ struct ConversationSidebar: View {
     }
 
     var body: some View {
-        let active = conversations.filter { $0.archivedAt == nil }
-        let archived = conversations.filter { $0.archivedAt != nil }
+        let active = chats.filter { $0.archivedAt == nil }
+        let archived = chats.filter { $0.archivedAt != nil }
 
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(L10n.text("Conversations"))
-                    .desktopUIFont(.headline)
                 Spacer()
                 Button(action: toggleSearch) {
                     Image(systemName: isSearching ? "xmark" : "magnifyingglass")
@@ -33,8 +31,8 @@ struct ConversationSidebar: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .modifier(SidebarIconHint(title: isSearching ? L10n.text("Close search") : L10n.text("Search conversations")))
-                .accessibilityLabel(isSearching ? L10n.text("Close search") : L10n.text("Search conversations"))
+                .modifier(SidebarIconHint(title: isSearching ? L10n.text("Close search") : L10n.text("Search chats")))
+                .accessibilityLabel(isSearching ? L10n.text("Close search") : L10n.text("Search chats"))
                 .keyboardShortcut("f", modifiers: [.command, .shift])
             }
             .padding(.leading, 17)
@@ -42,8 +40,8 @@ struct ConversationSidebar: View {
             .padding(.top, 15)
             .padding(.bottom, 9)
 
-            Button(action: newConversation) {
-                Label(L10n.text("New chat"), systemImage: "square.and.pencil")
+            Button(action: newChat) {
+                Label(L10n.text("New Chat"), systemImage: "square.and.pencil")
                     .desktopUIFont(.body, weight: .medium)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
@@ -52,13 +50,13 @@ struct ConversationSidebar: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
-            .disabled(!canCreateConversation)
+            .disabled(!canCreateChat)
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
 
             if isSearching {
-                TextField(L10n.text("Search conversations"), text: $query)
+                TextField(L10n.text("Search chats"), text: $query)
                     .textFieldStyle(.roundedBorder)
                     .focused($isSearchFocused)
                     .onExitCommand(perform: toggleSearch)
@@ -69,25 +67,21 @@ struct ConversationSidebar: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 11) {
                     if searchText.isEmpty {
-                        if !active.isEmpty {
-                            sidebarSection(L10n.text("Conversations")) {
-                                ForEach(active.reversed()) { conversation in
-                                    conversationRow(conversation)
-                                }
-                            }
+                        ForEach(active.reversed()) { chat in
+                            chatRow(chat)
                         }
-                        let recent = recentConversations(in: active)
+                        let recent = recentChats(in: active)
                         if !recent.isEmpty {
                             sidebarSection(L10n.text("Recent")) {
-                                ForEach(recent) { conversation in
-                                    conversationRow(conversation)
+                                ForEach(recent) { chat in
+                                    chatRow(chat)
                                 }
                             }
                         }
                         if !archived.isEmpty {
                             DisclosureGroup(isExpanded: $showsArchived) {
-                                ForEach(archived.reversed()) { conversation in
-                                    conversationRow(conversation, icon: "archivebox")
+                                ForEach(archived.reversed()) { chat in
+                                    chatRow(chat, icon: "archivebox")
                                 }
                             } label: {
                                 Text(L10n.text("Archived")).desktopUIFont(.callout, weight: .medium)
@@ -95,17 +89,17 @@ struct ConversationSidebar: View {
                             .padding(.horizontal, 6)
                         }
                     } else {
-                        let matches = conversations.reversed().filter {
+                        let matches = chats.reversed().filter {
                             chatTitle($0).localizedStandardContains(searchText)
                         }
                         if matches.isEmpty {
-                            Text(L10n.text("No matching conversations"))
+                            Text(L10n.text("No matching chats"))
                                 .desktopUIFont(.callout)
                                 .foregroundStyle(.secondary)
                                 .padding(8)
                         } else {
-                            ForEach(matches) { conversation in
-                                conversationRow(conversation, icon: conversation.archivedAt == nil ? nil : "archivebox")
+                            ForEach(matches) { chat in
+                                chatRow(chat, icon: chat.archivedAt == nil ? nil : "archivebox")
                             }
                         }
                     }
@@ -122,7 +116,7 @@ struct ConversationSidebar: View {
         isSearchFocused = isSearching
     }
 
-    private func recentConversations(in active: [Conversation]) -> [Conversation] {
+    private func recentChats(in active: [Chat]) -> [Chat] {
         Array(active.filter { !$0.messages.isEmpty }
             .sorted { ($0.messages.last?.createdAt ?? .distantPast) > ($1.messages.last?.createdAt ?? .distantPast) }
             .prefix(6))
@@ -140,12 +134,12 @@ struct ConversationSidebar: View {
         }
     }
 
-    private func conversationRow(_ conversation: Conversation, icon: String? = nil) -> some View {
-        let selected = selection == conversation.id
+    private func chatRow(_ chat: Chat, icon: String? = nil) -> some View {
+        let selected = selection == chat.id
         return Button {
-            selection = conversation.id
+            selection = chat.id
         } label: {
-            Label(chatTitle(conversation), systemImage: icon ?? conversation.icon)
+            Label(chatTitle(chat), systemImage: icon ?? chat.icon)
                 .desktopUIFont(.body, weight: selected ? .medium : .regular)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
@@ -156,11 +150,11 @@ struct ConversationSidebar: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help(chatTitle(conversation))
+        .help(chatTitle(chat))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-func chatTitle(_ conversation: Conversation) -> String {
-    conversation.hasLegacySecretaryTitle ? L10n.text("Conversation") : conversation.title
+func chatTitle(_ chat: Chat) -> String {
+    chat.hasLegacySecretaryTitle ? L10n.text("Chat") : chat.title
 }

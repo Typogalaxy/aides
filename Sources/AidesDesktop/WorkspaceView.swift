@@ -9,12 +9,12 @@ struct WorkspaceView: View {
 
     @ViewState private var showsSettings: Bool
     @ViewState private var settingsPane = SettingsPane.models
-    @ViewState private var conversationID: UUID?
+    @ViewState private var chatID: UUID?
     @ViewState private var drafts: [UUID: String] = [:]
     @ViewState private var draftAttachments: [UUID: [ChatFileAttachment]] = [:]
     @ViewState private var unconnectedDraft = ""
-    @ViewState private var showsNewConversation = false
-    @ViewState private var showsConversationSidebar = true
+    @ViewState private var showsNewChat = false
+    @ViewState private var showsChatSidebar = true
     @ViewState private var cloudDialog: CloudProviderDialog?
     @ViewState private var showsLocalCatalog = false
     @ViewState private var localModels = LocalModelLibrary()
@@ -30,7 +30,7 @@ struct WorkspaceView: View {
     var body: some View {
         workspaceShell
         .overlay {
-            WindowSidebarToggle(isExpanded: $showsConversationSidebar)
+            WindowSidebarToggle(isExpanded: $showsChatSidebar)
         }
         .disabled(showsSettings)
         .allowsHitTesting(!showsSettings)
@@ -84,16 +84,16 @@ struct WorkspaceView: View {
         } message: {
             Text(updates.manualMessage ?? "")
         }
-        .sheet(isPresented: $showsNewConversation) {
-            NewConversationSheet(workspace: workspace) { id in
-                conversationID = id
+        .sheet(isPresented: $showsNewChat) {
+            NewChatSheet(workspace: workspace) { id in
+                chatID = id
             }
         }
     }
 
     private var workspaceShell: some View {
         GeometryReader { geometry in
-            let hasSidebar = showsConversationSidebar
+            let hasSidebar = showsChatSidebar
             let sidebarWidth = hasSidebar ? min(244, max(188, geometry.size.width * 0.24)) : 0
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -102,11 +102,11 @@ struct WorkspaceView: View {
                         navigationRail.zIndex(1)
                         if hasSidebar {
                             Divider()
-                            ConversationSidebar(
-                                conversations: workspace.isConnected ? workspace.state.threads : [],
-                                selection: $conversationID,
-                                canCreateConversation: workspace.isConnected && !workspace.isConnectionBusy,
-                                newConversation: { showsNewConversation = true }
+                            ChatSidebar(
+                                chats: workspace.isConnected ? workspace.state.chats : [],
+                                selection: $chatID,
+                                canCreateChat: workspace.isConnected && !workspace.isConnectionBusy,
+                                newChat: { showsNewChat = true }
                             )
                             .id(workspace.workspaceResetRevision)
                             .frame(width: sidebarWidth)
@@ -127,7 +127,7 @@ struct WorkspaceView: View {
                 if hasSidebar { Divider() }
                 VStack(spacing: 0) {
                     connectionBanner
-                    conversationsView
+                    chatsView
                         .id(workspace.workspaceResetRevision)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -137,29 +137,29 @@ struct WorkspaceView: View {
             }
         }
         .ignoresSafeArea(.container, edges: .top)
-        .onChange(of: workspace.state.threads.map(\.id), initial: true) { _, ids in
-            selectConversation(from: ids)
+        .onChange(of: workspace.state.chats.map(\.id), initial: true) { _, ids in
+            selectChat(from: ids)
         }
         .onChange(of: workspace.isConnected) {
-            selectConversation(from: workspace.state.threads.map(\.id))
+            selectChat(from: workspace.state.chats.map(\.id))
         }
         .onChange(of: workspace.workspaceResetRevision) {
             drafts.removeAll()
             draftAttachments.removeAll()
             unconnectedDraft = ""
-            showsNewConversation = false
-            conversationID = nil
-            selectConversation(from: workspace.state.threads.map(\.id))
+            showsNewChat = false
+            chatID = nil
+            selectChat(from: workspace.state.chats.map(\.id))
         }
     }
 
-    private func selectConversation(from ids: [UUID]) {
+    private func selectChat(from ids: [UUID]) {
         guard workspace.isConnected else { return }
-        if conversationID.map(ids.contains) != true {
-            conversationID = workspace.state.threads.last { $0.archivedAt == nil }?.id
+        if chatID.map(ids.contains) != true {
+            chatID = workspace.state.chats.last { $0.archivedAt == nil }?.id
         }
-        if let conversationID, !unconnectedDraft.isEmpty {
-            if drafts[conversationID, default: ""].isEmpty { drafts[conversationID] = unconnectedDraft }
+        if let chatID, !unconnectedDraft.isEmpty {
+            if drafts[chatID, default: ""].isEmpty { drafts[chatID] = unconnectedDraft }
             unconnectedDraft = ""
         }
     }
@@ -215,7 +215,7 @@ struct WorkspaceView: View {
     private var navigationRail: some View {
         VStack(spacing: 8) {
             NavigationRailButton(L10n.text("Home"), icon: "house.fill", highlighted: true) {
-                selectConversation(from: workspace.state.threads.map(\.id))
+                selectChat(from: workspace.state.chats.map(\.id))
             }
             .accessibilityAddTraits(.isSelected)
             .accessibilityIdentifier("workspace-home")
@@ -239,11 +239,11 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder
-    private var conversationsView: some View {
-        if workspace.isConnected, let current = workspace.state.threads.first(where: { $0.id == conversationID }) {
+    private var chatsView: some View {
+        if workspace.isConnected, let current = workspace.state.chats.first(where: { $0.id == chatID }) {
             ChatView(
                 workspace: workspace,
-                conversation: current,
+                chat: current,
                 draft: Binding(
                     get: { drafts[current.id, default: ""] },
                     set: { drafts[current.id] = $0 }
@@ -256,14 +256,10 @@ struct WorkspaceView: View {
             .id(current.id)
         } else {
             VStack(spacing: 0) {
-                PageHeading(L10n.text("Conversations"))
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 13)
-                Divider()
                 Spacer()
                 EmptyWorkspaceComposer(draft: $unconnectedDraft)
                 if workspace.isConnected && !workspace.isConnectionBusy {
-                    Button(L10n.text("New conversation")) { showsNewConversation = true }
+                    Button(L10n.text("New Chat")) { showsNewChat = true }
                 }
                 Spacer()
             }

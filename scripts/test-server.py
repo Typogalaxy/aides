@@ -204,7 +204,7 @@ def exercise(server):
     conversation = find(state["threads"], title="Fixture chat")["id"]
     require(all(thread["role"] == "task" for thread in state["threads"]), "A new workspace exposed a special conversation role")
     client.post("/threads", {"title": "Old project route", "role": "project"}, status=400)
-    state = client.post("/threads", {"title": "Fixture follow-up", "role": "task"})
+    state = client.post("/chats", {"title": "Fixture follow-up", "role": "task"})
     follow_up = find(state["threads"], title="Fixture follow-up")
     events = client.request("GET", f'/events?after={state["revision"] - 1}')
     require(events["revision"] >= state["revision"], "Event state did not include the latest revision")

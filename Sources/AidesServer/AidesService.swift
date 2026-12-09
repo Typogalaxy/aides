@@ -42,7 +42,7 @@ struct AidesService: Sendable {
             }
         }
         let beforeRetirement = await store.snapshot()
-        if beforeRetirement.app.threads.contains(where: { $0.role == .secretary }) ||
+        if beforeRetirement.app.chats.contains(where: { $0.role == .secretary }) ||
             beforeRetirement.app.models.contains(where: { $0.kind == .mlx && $0.keepLoaded == true }) {
             try await store.update { state in
                 state.retireSecretary()
@@ -121,40 +121,40 @@ struct AidesService: Sendable {
         return app
     }
 
-    func createThread(_ input: NewThread) async throws -> AppState {
+    func createChat(_ input: NewChat) async throws -> AppState {
         let title = try Self.required(input.title, max: 120)
         guard input.role == .task, input.projectID == nil else {
-            throw Abort(.badRequest, reason: "Create a regular conversation instead.")
+            throw Abort(.badRequest, reason: "Create a regular chat instead.")
         }
         return try await change { state in
-            state.app.threads.append(Conversation(title: title, role: .task))
+            state.app.chats.append(Chat(title: title, role: .task))
         }
     }
 
     func archive(id: UUID, report: String) async throws -> AppState {
         let report = try Self.required(report, max: 3_000)
         return try await change { state in
-            guard let index = state.app.threads.firstIndex(where: { $0.id == id }) else {
+            guard let index = state.app.chats.firstIndex(where: { $0.id == id }) else {
                 throw Abort(.notFound)
             }
-            guard !state.app.tasks.contains(where: { state.isReply($0) && $0.threadID == id && !$0.status.isTerminal }) else {
-                throw Abort(.conflict, reason: "Finish or cancel the conversation’s reply before archiving.")
+            guard !state.app.tasks.contains(where: { state.isReply($0) && $0.chatID == id && !$0.status.isTerminal }) else {
+                throw Abort(.conflict, reason: "Finish or cancel the chat’s reply before archiving.")
             }
-            state.app.threads[index].archivedAt = .now
-            state.app.threads[index].report = report
+            state.app.chats[index].archivedAt = .now
+            state.app.chats[index].report = report
         }
     }
 
-    func selectConversationModel(_ modelID: UUID, in threadID: UUID, deviceID: UUID) async throws -> AppState {
+    func selectChatModel(_ modelID: UUID, in chatID: UUID, deviceID: UUID) async throws -> AppState {
         try await change { state in
             guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
-            guard let index = state.app.threads.firstIndex(where: { $0.id == threadID && $0.archivedAt == nil }) else {
+            guard let index = state.app.chats.firstIndex(where: { $0.id == chatID && $0.archivedAt == nil }) else {
                 throw Abort(.notFound)
             }
             guard state.app.models.contains(where: { $0.id == modelID && state.app.canUse($0, interactively: true) }) else {
-                throw Abort(.badRequest, reason: "Choose an available conversation model.")
+                throw Abort(.badRequest, reason: "Choose an available chat model.")
             }
-            state.app.threads[index].modelID = modelID
+            state.app.chats[index].modelID = modelID
         }
     }
 
@@ -170,17 +170,17 @@ struct AidesService: Sendable {
         let labels = attachments.map(\.label)
         let message = Message(text, role: .user, attachments: labels.isEmpty ? nil : labels)
         return try await change { state in
-            guard let index = state.app.threads.firstIndex(where: { $0.id == id && $0.archivedAt == nil }) else {
+            guard let index = state.app.chats.firstIndex(where: { $0.id == id && $0.archivedAt == nil }) else {
                 throw Abort(.notFound)
             }
             guard state.app.devices.contains(where: { $0.id == deviceID }) else { throw Abort(.unauthorized) }
-            let selectedID = input.modelID ?? state.app.threads[index].modelID ?? state.app.settings.defaultModelID
+            let selectedID = input.modelID ?? state.app.chats[index].modelID ?? state.app.settings.defaultModelID
             if state.app.models.contains(where: { $0.id == selectedID && $0.needsMLXReplacement }) {
                 throw Abort(.conflict, reason: LocalModelMigration.required)
             }
             guard let model = state.app.models.first(where: { $0.id == selectedID && state.app.canUse($0, interactively: true) }),
                   input.modelID != nil || model.kind.isLocal else {
-                throw Abort(.badRequest, reason: "Choose a conversation model before sending.")
+                throw Abort(.badRequest, reason: "Choose a chat model before sending.")
             }
             if !model.kind.isLocal {
                 _ = try Self.required(text, max: 20_000)
@@ -193,7 +193,7 @@ struct AidesService: Sendable {
             }
             if !attachments.isEmpty {
                 let ids = Set(labels.map(\.id))
-                if let existing = state.app.threads[index].messages.first(where: { previous in
+                if let existing = state.app.chats[index].messages.first(where: { previous in
                     previous.attachments?.contains(where: { ids.contains($0.id) }) == true
                 }) {
                     guard existing.text == text, existing.attachments == labels else {
@@ -211,11 +211,11 @@ struct AidesService: Sendable {
                     throw Abort(.conflict, reason: "Finish or cancel some existing messages with attachments and try again.")
                 }
             }
-            state.app.threads[index].messages.append(message)
-            if input.modelID != nil { state.app.threads[index].modelID = model.id }
+            state.app.chats[index].messages.append(message)
+            if input.modelID != nil { state.app.chats[index].modelID = model.id }
             var reply = WorkItem(
-                title: "Reply to \(state.app.threads[index].title)", instruction: text,
-                threadID: id, modelID: model.id, kind: .conversation, approvedCloud: !model.kind.isLocal
+                title: "Reply to \(state.app.chats[index].title)", instruction: text,
+                chatID: id, modelID: model.id, kind: .chat, approvedCloud: !model.kind.isLocal
             )
             reply.cloudCredentialRevision = state.app.cloudConnection(for: model)?.credentialRevision
             state.app.tasks.append(reply)

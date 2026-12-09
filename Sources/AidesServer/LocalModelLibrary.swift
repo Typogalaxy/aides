@@ -283,8 +283,8 @@ actor LocalModelLibrary {
         var references: [LocalModelReference] = []
         if matches(state.app.settings.defaultModelID) { references.append(LocalModelReference(.automation)) }
         if matches(state.app.settings.reviewModelID) { references.append(LocalModelReference(.review)) }
-        references += state.app.threads.filter { $0.archivedAt == nil && matches($0.modelID) }
-            .map { LocalModelReference(.conversation, title: $0.title) }
+        references += state.app.chats.filter { $0.archivedAt == nil && matches($0.modelID) }
+            .map { LocalModelReference(.chat, title: $0.title) }
         references += state.app.tasks.filter { state.isReply($0) && !$0.status.isTerminal && matches($0.modelID) }
             .map { LocalModelReference(.task, title: $0.title) }
         var seen: Set<LocalModelReference> = []
@@ -295,7 +295,7 @@ actor LocalModelLibrary {
         switch reference.kind {
         case .automation: "Default local chat model"
         case .review: "Local review"
-        case .conversation, .task, .schedule, .computer: reference.title ?? reference.kind.rawValue
+        case .chat, .task, .schedule, .computer: reference.title ?? reference.kind.rawValue
         }
     }
 }

@@ -5,7 +5,7 @@ enum ChatGPTLinks {
     static let usage = URL(string: "https://chatgpt.com/settings/usage")!
 }
 
-extension Conversation {
+extension Chat {
     var icon: String {
         switch role {
         case .area: "square.grid.2x2"

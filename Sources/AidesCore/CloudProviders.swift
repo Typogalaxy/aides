@@ -94,13 +94,13 @@ public struct CloudConnection: Codable, Equatable, Identifiable, Sendable {
 }
 
 extension AppState {
-    /// Keep the IDs referenced by conversations and already-recorded work.
+    /// Keep the IDs referenced by chats and already-recorded work.
     public mutating func migrateCloudConnections(chatGPTID: UUID? = nil) {
         guard cloudConnections == nil else { return }
         var connections: [CloudConnection] = []
         var providersEnabled: Set<CloudProvider> = []
-        let selected = threads.reversed().first { thread in
-            models.contains { $0.id == thread.modelID && ($0.kind == .chatGPT || $0.kind == .openAI) }
+        let selected = chats.reversed().first { chat in
+            models.contains { $0.id == chat.modelID && ($0.kind == .chatGPT || $0.kind == .openAI) }
         }?.modelID
         let preferAPI = models.contains { $0.id == selected && $0.kind == .openAI }
         let methods: [CloudConnectionMethod] = preferAPI
@@ -139,7 +139,7 @@ extension AppState {
         return interactively || !connection.method.isInteractiveOnly
     }
 
-    public var conversationModels: [ModelProfile] {
+    public var chatModels: [ModelProfile] {
         models.filter { canUse($0, interactively: true) }
     }
 

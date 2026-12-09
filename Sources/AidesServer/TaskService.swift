@@ -31,8 +31,8 @@ extension AidesService {
             }
             let reply = state.app.tasks[index]
             guard reply.status == .waiting,
-                  state.app.threads.contains(where: { $0.id == reply.threadID && $0.archivedAt == nil }) else {
-                throw Abort(.conflict, reason: "Only interrupted replies in active conversations can be retried.")
+                  state.app.chats.contains(where: { $0.id == reply.chatID && $0.archivedAt == nil }) else {
+                throw Abort(.conflict, reason: "Only interrupted replies in active chats can be retried.")
             }
             guard let model = state.app.models.first(where: { $0.id == reply.modelID }),
                   state.app.canUse(model, interactively: true) else {
