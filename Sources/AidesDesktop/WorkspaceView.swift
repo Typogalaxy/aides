@@ -29,6 +29,9 @@ struct WorkspaceView: View {
 
     var body: some View {
         workspaceShell
+        .overlay {
+            WindowSidebarToggle(isExpanded: $showsConversationSidebar)
+        }
         .disabled(showsSettings)
         .allowsHitTesting(!showsSettings)
         .accessibilityHidden(showsSettings)
@@ -211,14 +214,18 @@ struct WorkspaceView: View {
 
     private var navigationRail: some View {
         VStack(spacing: 8) {
-            sidebarToggle
+            NavigationRailButton(L10n.text("Home"), icon: "house.fill", highlighted: true) {
+                selectConversation(from: workspace.state.threads.map(\.id))
+            }
+            .accessibilityAddTraits(.isSelected)
+            .accessibilityIdentifier("workspace-home")
             Spacer(minLength: 8)
 
             if updates.hasUpdate {
-                railButton(L10n.text("Update available"), icon: "arrow.down.circle", highlighted: true, action: updates.openUpdate)
+                NavigationRailButton(L10n.text("Update available"), icon: "arrow.down.circle", highlighted: true, action: updates.openUpdate)
             }
 
-            railButton(L10n.text("Settings"), icon: "gearshape", highlighted: showsSettings) {
+            NavigationRailButton(L10n.text("Settings"), icon: "gearshape", highlighted: showsSettings) {
                 if !workspace.isConnected || workspace.connectionError != nil { settingsPane = .devices }
                 showsSettings = true
             }
@@ -229,38 +236,6 @@ struct WorkspaceView: View {
         .padding(.horizontal, 7)
         .padding(.vertical, 12)
         .frame(width: 52)
-    }
-
-    private var sidebarToggle: some View {
-        railButton(
-            L10n.text("Toggle sidebar"),
-            icon: "sidebar.left",
-            iconStyle: .callout
-        ) {
-            showsConversationSidebar.toggle()
-        }
-        .keyboardShortcut("s", modifiers: [.command, .control])
-        .accessibilityIdentifier("conversation-sidebar-toggle")
-    }
-
-    private func railButton(
-        _ title: String,
-        icon: String,
-        highlighted: Bool = false,
-        iconStyle: DesktopTypography.UIStyle = .title3,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .desktopUIFont(iconStyle, weight: .medium)
-                .foregroundStyle(.primary)
-                .frame(width: 36, height: 35)
-                .background(highlighted ? DesktopSurface.selection : .clear, in: .rect(cornerRadius: 9))
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .modifier(SidebarIconHint(title: title))
-        .accessibilityLabel(title)
     }
 
     @ViewBuilder
@@ -294,35 +269,6 @@ struct WorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-}
-
-struct SidebarIconHint: ViewModifier {
-    let title: String
-    @Environment(\.isEnabled) private var isEnabled
-    @ViewState private var isHovering = false
-
-    func body(content: Content) -> some View {
-        content
-            .onHover { isHovering = $0 }
-            .overlay {
-                if isEnabled && isHovering {
-                    GeometryReader { button in
-                        Text(title)
-                            .desktopUIFont(.callout, weight: .medium)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.black.opacity(0.92), in: .capsule)
-                            .fixedSize()
-                            .frame(height: button.size.height)
-                            .offset(x: button.size.width + 6)
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
-            }
-            .zIndex(isHovering ? 1 : 0)
     }
 }
 
