@@ -35,7 +35,9 @@ import Vapor
             _ = try await service.enableCloudConnection(other.id, deviceID: first)
             let current = try await service.enableCloudConnection(standard.id, deviceID: first)
             let standardModel = try #require(current.chatModels.first { $0.connectionID == standard.id })
-            let created = try await service.createChat(.init(title: "Fixture chat", role: .task, projectID: nil))
+            let created = try await service.createChat(
+                .init(title: "Fixture chat", role: .task, projectID: nil, areaID: nil, id: nil), deviceID: first
+            )
             let dialog = try #require(created.chats.first)
             _ = try await service.selectChatModel(standardModel.id, in: dialog.id, deviceID: first)
             let rejectedMessages: [(String, Bool, HTTPResponseStatus)] = [

@@ -5,7 +5,17 @@ struct PairingRequest: Decodable { let code: String; let name: String }
 struct PairingResult: Encodable { let token: String; let deviceID: UUID }
 struct InviteResult: Encodable { let code: String }
 struct HealthResult: Encodable { let status = "ok" }
-struct NewChat: Decodable { let title: String; let role: ChatRole; let projectID: UUID? }
+struct NewChat: Decodable {
+    let title: String
+    let role: ChatRole
+    let projectID: UUID?
+    let areaID: UUID?
+    let id: UUID?
+}
+struct NewArea: Decodable { let id: UUID?; let name: String; let icon: AreaIcon }
+struct AreaEdit: Decodable { let name: String; let icon: AreaIcon }
+struct NewProject: Decodable { let id: UUID?; let name: String; let areaID: UUID }
+struct ProjectAreaChange: Decodable { let areaID: UUID }
 struct NewMessage: Decodable {
     let text: String
     let modelID: UUID?

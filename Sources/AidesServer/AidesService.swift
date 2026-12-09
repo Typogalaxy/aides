@@ -121,13 +121,19 @@ struct AidesService: Sendable {
         return app
     }
 
-    func createChat(_ input: NewChat) async throws -> AppState {
+    func createChat(_ input: NewChat, deviceID: UUID) async throws -> AppState {
         let title = try Self.required(input.title, max: 120)
-        guard input.role == .task, input.projectID == nil else {
+        guard input.role == .task || (input.role == .project && input.projectID != nil) else {
             throw Abort(.badRequest, reason: "Create a regular chat instead.")
         }
         return try await change { state in
-            state.app.chats.append(Chat(title: title, role: .task))
+            try state.requirePairedDevice(deviceID)
+            let areaID = try state.chatArea(input.areaID, projectID: input.projectID)
+            let id = input.id ?? UUID()
+            guard !state.app.chats.contains(where: { $0.id == id }) else {
+                throw Abort(.conflict, reason: "This chat already exists.")
+            }
+            state.app.chats.append(Chat(title: title, role: .task, projectID: input.projectID, areaID: areaID, id: id))
         }
     }
 

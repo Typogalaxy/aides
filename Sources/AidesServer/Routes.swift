@@ -38,6 +38,7 @@ func configureRoutes(_ app: Application, service: AidesService) {
     registerChatRoutes(api.grouped("chats"), service: service)
     // Older desktop clients still use the original endpoint names.
     registerChatRoutes(api.grouped("threads"), service: service)
+    registerAreaRoutes(api, service: service)
     api.post("settings") { request in
         _ = try await service.authenticatedDevice(request)
         return try await json(service.updateSettings(decode(SettingsChange.self, request)))
@@ -70,8 +71,8 @@ func configureRoutes(_ app: Application, service: AidesService) {
 
 private func registerChatRoutes(_ api: RoutesBuilder, service: AidesService) {
     api.post { request in
-        _ = try await service.authenticatedDevice(request)
-        return try await json(service.createChat(decode(NewChat.self, request)))
+        let device = try await service.authenticatedDevice(request)
+        return try await json(service.createChat(decode(NewChat.self, request), deviceID: device))
     }
     api.post(":id", "model") { request in
         let device = try await service.authenticatedDevice(request)
@@ -100,7 +101,7 @@ private func registerChatRoutes(_ api: RoutesBuilder, service: AidesService) {
     }
 }
 
-private func id(_ request: Request) throws -> UUID {
+func id(_ request: Request) throws -> UUID {
     guard let value = request.parameters.get("id"), let id = UUID(uuidString: value) else {
         throw Abort(.badRequest, reason: "Invalid identifier.")
     }

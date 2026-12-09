@@ -81,7 +81,8 @@ struct LocalModelMigrationTests {
         #expect(snapshot.app.tasks.first(where: { $0.id == expected.3 })?.result == "Original result")
         #expect(snapshot.app.tasks.first { $0.title == "Legacy worker" }?.status == .cancelled)
         #expect(snapshot.chatState.tasks.map(\.id) == [expected.2])
-        #expect(snapshot.chatState.projects.isEmpty && snapshot.chatState.schedules.isEmpty)
+        #expect(snapshot.chatState.projects.map(\.id) == [expected.0])
+        #expect(snapshot.chatState.schedules.isEmpty)
         await #expect(throws: Abort.self) { try await migrated.resumeTask(expected.2) }
 
         let restarted = try await AidesService(host: host)

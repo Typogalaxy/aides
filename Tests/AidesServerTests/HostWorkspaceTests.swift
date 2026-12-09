@@ -30,6 +30,18 @@ import Vapor
         #expect(workspace.containsUserData(ignoringLocalDevice: device.id))
     }
 
+    @Test func anEmptyAreaCountsAsUserData() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let store = try StateStore(directory: fixture.directory, defaultState: ServerState())
+        let workspace = HostWorkspace(directory: fixture.directory)
+        #expect(!workspace.containsUserData(ignoringLocalDevice: nil))
+        try await store.update { state in
+            state.app.areas.append(Area(name: "Personal", icon: .folder, sortOrder: 0))
+        }
+        #expect(workspace.containsUserData(ignoringLocalDevice: nil))
+    }
+
     @Test func eraseRemovesManagedDataAndLeavesExternalProjectsAndSymlinkTargets() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }

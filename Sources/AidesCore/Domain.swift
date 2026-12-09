@@ -83,16 +83,20 @@ public struct Chat: Codable, Identifiable, Sendable {
     public private(set) var title: String
     public var role: ChatRole
     public let projectID: UUID?
+    public var areaID: UUID?
     public var messages: [Message]
     public var modelID: UUID?
     public var archivedAt: Date?
     public var report: String?
 
-    public init(title: String, role: ChatRole, projectID: UUID? = nil) {
-        id = UUID()
+    public init(
+        title: String, role: ChatRole, projectID: UUID? = nil, areaID: UUID? = nil, id: UUID = UUID()
+    ) {
+        self.id = id
         self.title = title
         self.role = role
         self.projectID = projectID
+        self.areaID = areaID
         messages = []
     }
 
@@ -113,12 +117,21 @@ public struct Project: Codable, Identifiable, Sendable {
     public let directory: String?
     public let createdAt: Date
     public var watching: Bool?
+    public var areaID: UUID?
 
-    public init(name: String, directory: String?, now: Date = .now) {
-        id = UUID()
+    public init(
+        name: String, directory: String? = nil, now: Date = .now, areaID: UUID? = nil, id: UUID = UUID()
+    ) {
+        self.id = id
         self.name = name
         self.directory = directory
+        self.areaID = areaID
         createdAt = now
+    }
+
+    // Preserve the old path on disk without exposing it to paired clients.
+    public var forWorkspaceClient: Project {
+        Project(name: name, now: createdAt, areaID: areaID, id: id)
     }
 }
 
@@ -308,6 +321,13 @@ public struct AppState: Codable, Sendable {
     public var revision: Int = 0
     public var chats: [Chat] = []
     public var projects: [Project] = []
+    private var storedAreas: [Area]? = []
+
+    public var areas: [Area] {
+        get { storedAreas ?? [] }
+        set { storedAreas = newValue }
+    }
+
     public var tasks: [WorkItem] = []
     public var models: [ModelProfile] = []
     public var chatGPTAccount: String?
@@ -319,7 +339,7 @@ public struct AppState: Codable, Sendable {
 
     // Preserve the stored and API field names used by previously released clients.
     private enum CodingKeys: String, CodingKey {
-        case revision, chats = "threads", projects, tasks, models, chatGPTAccount
+        case revision, chats = "threads", projects, storedAreas = "areas", tasks, models, chatGPTAccount
         case cloudConnections, devices, settings, metrics, schedules
     }
 

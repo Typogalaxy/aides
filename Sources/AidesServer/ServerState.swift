@@ -33,7 +33,8 @@ struct ServerState: Codable, Sendable {
     var cloudCredentialIDs: [UUID: UUID]?
 
     func containsUserData(ignoringLocalDevice deviceID: UUID?) -> Bool {
-        let hasWorkspaceContent = app.chats.contains { !isEmptySecretary($0) } || !app.projects.isEmpty || !app.tasks.isEmpty ||
+        let hasWorkspaceContent = !app.areas.isEmpty || app.chats.contains { !isEmptySecretary($0) } ||
+            !app.projects.isEmpty || !app.tasks.isEmpty ||
             !app.models.isEmpty || app.chatGPTAccount != nil || app.cloudConnections?.isEmpty == false ||
             !app.schedules.isEmpty || !memory.isEmpty || !replyMessages.isEmpty ||
             app.settings.defaultModelID != nil || app.settings.reviewModelID != nil ||
@@ -56,7 +57,8 @@ struct ServerState: Codable, Sendable {
 
     var chatState: AppState {
         var chat = app
-        chat.projects = []
+        chat.areas = app.areas
+        chat.projects = app.projects.map(\.forWorkspaceClient)
         chat.schedules = []
         chat.tasks = app.tasks.filter(isReply)
         for index in chat.chats.indices {

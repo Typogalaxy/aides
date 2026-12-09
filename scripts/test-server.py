@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -197,7 +198,7 @@ def exercise(server):
     guest_client.request("GET", "/state", status=401)
     for route in ("/toolkit/catalog", "/device-files", "/memory"):
         client.request("GET", route, status=404)
-    for route in ("/toolkit/invocations", "/projects", "/tasks", "/schedules", "/reviews", "/code-proposals"):
+    for route in ("/toolkit/invocations", "/tasks", "/schedules", "/reviews", "/code-proposals"):
         client.post(route, {}, status=404)
 
     state = client.post("/threads", {"title": "Fixture chat", "role": "task"})
@@ -238,6 +239,101 @@ def exercise(server):
     require(find(state["threads"], id=follow_up["id"])["modelID"] == other, "Restart lost the conversation model")
     require(state["settings"]["preference"] == "Use short replies.", "Restart lost the preference")
     print("PASS chats, selected models and preferences survive a restart")
+    exercise_areas(server, client, anonymous, follow_up["id"])
+
+
+def exercise_areas(server, client, anonymous, standalone_chat):
+    # Seed records in the format used before Areas, while the server is stopped.
+    server.stop()
+    project_id = str(uuid.uuid4()).upper()
+    chat_id = str(uuid.uuid4()).upper()
+    message_id = str(uuid.uuid4()).upper()
+    stamp = "2026-12-01T00:00:00Z"
+    directory = "/Users/fixture/Legacy Project"
+    with sqlite3.connect(server.data / "aides.sqlite3") as database:
+        payload = json.loads(database.execute("SELECT payload FROM state WHERE id = 1").fetchone()[0])
+        payload["app"].pop("areas", None)
+        payload["app"]["projects"].append({
+            "id": project_id, "name": "Legacy project", "directory": directory,
+            "createdAt": stamp, "watching": True,
+        })
+        payload["app"]["threads"].append({
+            "id": chat_id, "title": "Legacy project chat", "role": "project",
+            "projectID": project_id,
+            "messages": [{"id": message_id, "text": "Preserved history", "role": "user", "createdAt": stamp}],
+        })
+        database.execute("UPDATE state SET payload = ? WHERE id = 1", (json.dumps(payload).encode(),))
+    server.start()
+
+    state = client.state()
+    old_project = find(state["projects"], id=project_id)
+    old_chat = find(state["threads"], id=chat_id)
+    require(state["areas"] == [], "An old workspace did not default to no Areas")
+    require(old_project and old_project.get("areaID") is None and old_project.get("directory") is None,
+            "The legacy project was lost, assigned to an Area, or leaked its old local directory")
+    require(old_chat and old_chat["projectID"] == project_id and old_chat["messages"][0]["id"] == message_id,
+            "The old workspace lost its project chat or message identifiers")
+    require(find(state["threads"], id=standalone_chat).get("areaID") is None,
+            "The old standalone chat did not remain in Home")
+
+    invite = client.post("/pair/invites", {})["code"]
+    pairing = anonymous.post("/pair", {"code": invite, "name": "Second Area client"})
+    second = Client(server.port, pairing["token"])
+    initial_revision = second.state()["revision"]
+
+    alpha = str(uuid.uuid4()).upper()
+    beta = str(uuid.uuid4()).upper()
+    novel_project = str(uuid.uuid4()).upper()
+    independent = str(uuid.uuid4()).upper()
+    child = str(uuid.uuid4()).upper()
+    alpha_form = {"id": alpha, "name": "Research", "icon": "book"}
+    anonymous.post("/areas", alpha_form, status=401)
+    client.post("/areas", {"name": "  ", "icon": "folder"}, status=400)
+    client.post("/areas", {"name": "Area", "icon": "invalid"}, status=400)
+    client.post("/areas", alpha_form)
+    client.post("/areas", {**alpha_form, "name": "Duplicate ID"}, status=409)
+    client.post("/areas", {"id": beta, "name": "Design", "icon": "paintbrush"})
+
+    client.post("/projects", {"name": "No Area"}, status=400)
+    client.post("/projects", {"name": "Missing Area", "areaID": str(uuid.uuid4())}, status=404)
+    client.post("/projects", {"id": novel_project, "name": "References", "areaID": alpha})
+    client.post("/chats", {"id": independent, "title": "Sketch", "role": "task", "areaID": beta})
+    client.post("/chats", {
+        "title": "Crossed Areas", "role": "task", "projectID": novel_project, "areaID": beta,
+    }, status=400)
+    client.post("/chats", {"title": "Missing project", "role": "task", "projectID": str(uuid.uuid4())},
+                status=404)
+    client.post("/chats", {"id": child, "title": "Notes", "role": "task", "projectID": novel_project})
+
+    state = client.post(f"/projects/{project_id}/area", {"areaID": beta})
+    require(find(state["projects"], id=project_id)["areaID"] == beta, "Adoption did not attach the project")
+    require(find(state["threads"], id=chat_id)["areaID"] == beta, "Adoption did not move the linked chat")
+    client.post(f"/projects/{project_id}/area", {"areaID": alpha}, status=409)
+    client.post(f"/areas/{alpha}", {"name": "Reading", "icon": "star"})
+
+    synced = second.request("GET", f"/events?after={initial_revision}")
+    require(synced["revision"] > initial_revision, "The second client did not receive Area changes")
+    require([item["id"] for item in synced["areas"]] == [alpha, beta] and
+            [item["sortOrder"] for item in synced["areas"]] == [0, 1], "Area order did not sync")
+    require(find(synced["threads"], id=child)["areaID"] == alpha and
+            find(synced["threads"], id=independent)["areaID"] == beta,
+            "Project inheritance or independent Chat scoping did not sync")
+
+    server.stop()
+    with sqlite3.connect(server.data / "aides.sqlite3") as database:
+        payload = json.loads(database.execute("SELECT payload FROM state WHERE id = 1").fetchone()[0])
+        require(find(payload["app"]["projects"], id=project_id)["directory"] == directory,
+                "Project adoption modified its archived directory reference")
+    server.start()
+    restored = second.state()
+    area = find(restored["areas"], id=alpha)
+    require(area["name"] == "Reading" and area["icon"] == "star" and area["sortOrder"] == 0,
+            "Area settings or order did not survive restart")
+    old_chat = find(restored["threads"], id=chat_id)
+    require(old_chat["projectID"] == project_id and old_chat["areaID"] == beta and
+            old_chat["messages"][0]["id"] == message_id,
+            "The adopted old chat lost its association or history on restart")
+    print("PASS two Area scopes, cross-client sync, settings and order after restart, and old workspace adoption")
 
 
 def main():
