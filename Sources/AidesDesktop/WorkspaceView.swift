@@ -365,10 +365,13 @@ struct WorkspaceView: View {
                 )
             )
             .id(current.id)
-        } else if currentArea != nil, let tab = navigation.selection {
-            Text(title(for: tab))
-                .desktopUIFont(.title2, weight: .semibold)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let area = currentArea {
+            if navigation.selection == .areaSettings {
+                AreaSettingsView(workspace: workspace, area: area)
+                    .id(area.id)
+            } else {
+                AreaDashboard()
+            }
         } else {
             VStack(spacing: 0) {
                 Spacer()

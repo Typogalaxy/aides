@@ -598,6 +598,23 @@ final class Workspace {
         return state.areas.contains { $0.id == id } ? id : nil
     }
 
+    func updateArea(id: UUID, name: String, icon: AreaIcon) async -> Area? {
+        var saved: Area?
+        await perform {
+            if isPreview {
+                guard let index = state.areas.firstIndex(where: { $0.id == id }) else { return }
+                try updatePreviewWorkspace { next in
+                    next.areas[index].name = name
+                    next.areas[index].icon = icon
+                }
+            } else {
+                try await update(["areas", id.uuidString], AreaEditRequest(name: name, icon: icon))
+            }
+            saved = state.areas.first { $0.id == id }
+        }
+        return saved
+    }
+
     func createProject(name: String, areaID: UUID) async -> Bool {
         let id = UUID()
         await perform {
@@ -767,6 +784,10 @@ private struct PairRequest: Encodable { let code: String; let name: String }
 private struct InviteResponse: Decodable & Sendable { let code: String }
 private struct AreaCreationRequest: Encodable {
     let id: UUID
+    let name: String
+    let icon: AreaIcon
+}
+private struct AreaEditRequest: Encodable {
     let name: String
     let icon: AreaIcon
 }
