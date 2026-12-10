@@ -8,6 +8,7 @@ struct AreaSidebar: View {
     let chats: [Chat]
     let selection: UUID?
     let canEdit: Bool
+    let search: () -> Void
     let openSettings: () -> Void
     let newProject: () -> Void
     let adoptProject: (UUID) -> Void
@@ -16,7 +17,7 @@ struct AreaSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 4) {
                 Text(area.name)
                     .desktopUIFont(.callout, weight: .medium)
                     .lineLimit(1)
@@ -24,6 +25,7 @@ struct AreaSidebar: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("area-sidebar-heading")
                 Spacer(minLength: 4)
+                ChatSearchButton(action: search)
                 Button(action: openSettings) {
                     Image(systemName: "gearshape")
                         .desktopUIFont(.callout)

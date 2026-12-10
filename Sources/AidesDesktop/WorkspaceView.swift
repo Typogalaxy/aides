@@ -15,6 +15,7 @@ struct WorkspaceView: View {
     @ViewState private var unconnectedDraft = ""
     @ViewState private var creationSheet: CreationSheet?
     @ViewState private var showsChatSidebar = true
+    @ViewState private var showsChatSearch = false
     @ViewState private var cloudDialog: CloudProviderDialog?
     @ViewState private var showsLocalCatalog = false
     @ViewState private var localModels = LocalModelLibrary()
@@ -63,9 +64,17 @@ struct WorkspaceView: View {
         .overlay {
             WindowSidebarToggle(isExpanded: $showsChatSidebar)
         }
-        .disabled(showsSettings)
-        .allowsHitTesting(!showsSettings)
-        .accessibilityHidden(showsSettings)
+        .disabled(showsSettings || showsChatSearch)
+        .allowsHitTesting(!showsSettings && !showsChatSearch)
+        .accessibilityHidden(showsSettings || showsChatSearch)
+        .overlay {
+            if showsChatSearch {
+                ChatSearchOverlay(chats: scopedChats, close: { showsChatSearch = false }) { id in
+                    showsChatSearch = false
+                    selectChat(id)
+                }
+            }
+        }
         .overlay {
             if showsSettings {
                 SettingsOverlay(workspace: workspace, updates: updates, pane: $settingsPane,
@@ -87,7 +96,8 @@ struct WorkspaceView: View {
                 .ignoresSafeArea(.container, edges: .top)
             } else if showsLocalCatalog {
                 LocalModelCatalogModal(workspace: workspace, library: localModels) {
-                    showsLocalCatalog = false
+                    showsChatSearch = false
+            showsLocalCatalog = false
                 }
                 .ignoresSafeArea(.container, edges: .top)
             }
@@ -189,6 +199,7 @@ struct WorkspaceView: View {
                 chats: workspace.isConnected ? scopedChats : [],
                 selection: navigation.selection?.chatID,
                 canEdit: canCreate,
+                search: { showsChatSearch = true },
                 openSettings: { navigation.select(.areaSettings) },
                 newProject: { creationSheet = .project(area.id) },
                 adoptProject: { projectID in Task { await workspace.adoptProject(projectID, into: area.id) } },
@@ -203,7 +214,8 @@ struct WorkspaceView: View {
                     set: { if let id = $0 { selectChat(id) } }
                 ),
                 canCreateChat: canCreate,
-                newChat: { creationSheet = .chat(.home, nil) }
+                newChat: { creationSheet = .chat(.home, nil) },
+                search: { showsChatSearch = true }
             )
         }
     }

@@ -6,15 +6,9 @@ struct ChatSidebar: View {
     @Binding var selection: UUID?
     let canCreateChat: Bool
     let newChat: () -> Void
+    let search: () -> Void
 
-    @ViewState private var query = ""
-    @ViewState private var isSearching = false
     @ViewState private var showsArchived = false
-    @FocusState private var isSearchFocused: Bool
-
-    private var searchText: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
 
     var body: some View {
         let active = chats.filter { $0.archivedAt == nil }
@@ -23,17 +17,7 @@ struct ChatSidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Spacer()
-                Button(action: toggleSearch) {
-                    Image(systemName: isSearching ? "xmark" : "magnifyingglass")
-                        .desktopUIFont(.title3)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 29, height: 29)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .modifier(SidebarIconHint(title: isSearching ? L10n.text("Close search") : L10n.text("Search chats")))
-                .accessibilityLabel(isSearching ? L10n.text("Close search") : L10n.text("Search chats"))
-                .keyboardShortcut("f", modifiers: [.command, .shift])
+                ChatSearchButton(action: search)
             }
             .padding(.leading, 17)
             .padding(.trailing, 11)
@@ -55,65 +39,34 @@ struct ChatSidebar: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
 
-            if isSearching {
-                TextField(L10n.text("Search chats"), text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($isSearchFocused)
-                    .onExitCommand(perform: toggleSearch)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 9)
-            }
-
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 11) {
-                    if searchText.isEmpty {
-                        ForEach(active.reversed()) { chat in
-                            chatRow(chat)
-                        }
-                        let recent = recentChats(in: active)
-                        if !recent.isEmpty {
-                            sidebarSection(L10n.text("Recent")) {
-                                ForEach(recent) { chat in
-                                    chatRow(chat)
-                                }
+                    ForEach(active.reversed()) { chat in
+                        chatRow(chat)
+                    }
+                    let recent = recentChats(in: active)
+                    if !recent.isEmpty {
+                        sidebarSection(L10n.text("Recent")) {
+                            ForEach(recent) { chat in
+                                chatRow(chat)
                             }
                         }
-                        if !archived.isEmpty {
-                            DisclosureGroup(isExpanded: $showsArchived) {
-                                ForEach(archived.reversed()) { chat in
-                                    chatRow(chat, icon: "archivebox")
-                                }
-                            } label: {
-                                Text(L10n.text("Archived")).desktopUIFont(.callout, weight: .medium)
+                    }
+                    if !archived.isEmpty {
+                        DisclosureGroup(isExpanded: $showsArchived) {
+                            ForEach(archived.reversed()) { chat in
+                                chatRow(chat, icon: "archivebox")
                             }
-                            .padding(.horizontal, 6)
+                        } label: {
+                            Text(L10n.text("Archived")).desktopUIFont(.callout, weight: .medium)
                         }
-                    } else {
-                        let matches = chats.reversed().filter {
-                            chatTitle($0).localizedStandardContains(searchText)
-                        }
-                        if matches.isEmpty {
-                            Text(L10n.text("No matching chats"))
-                                .desktopUIFont(.callout)
-                                .foregroundStyle(.secondary)
-                                .padding(8)
-                        } else {
-                            ForEach(matches) { chat in
-                                chatRow(chat, icon: chat.archivedAt == nil ? nil : "archivebox")
-                            }
-                        }
+                        .padding(.horizontal, 6)
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 14)
             }
         }
-    }
-
-    private func toggleSearch() {
-        isSearching.toggle()
-        if !isSearching { query = "" }
-        isSearchFocused = isSearching
     }
 
     private func recentChats(in active: [Chat]) -> [Chat] {
