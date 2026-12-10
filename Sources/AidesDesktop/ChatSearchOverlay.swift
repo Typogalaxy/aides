@@ -32,7 +32,7 @@ struct ChatSearchOverlay: View {
     var body: some View {
         let results = matchingChats(chats, query: query)
         GeometryReader { geometry in
-            ZStack(alignment: .top) {
+            ZStack {
                 DesktopSurface.modalBackdrop(in: colorScheme)
                     .contentShape(.rect)
                     .onTapGesture(perform: close)
@@ -93,7 +93,6 @@ struct ChatSearchOverlay: View {
                         .allowsHitTesting(false)
                 }
                 .shadow(color: .black.opacity(0.17), radius: 22, y: 10)
-                .padding(.top, 58)
                 .accessibilityIdentifier("chat-search-overlay")
             }
         }
