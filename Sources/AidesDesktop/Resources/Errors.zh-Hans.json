@@ -21,6 +21,7 @@
   "The local App Server runs from a different Aides installation. Open that copy of Aides.": "本机 App Server 由另一份 Aides 安装启动，请打开对应的 Aides。",
   "The previous local App Server is still shutting down. Try again shortly.": "旧版 App Server 正在关闭，请稍后重试。",
   "Connection setup was interrupted. Try again.": "连接设置中断，请重试。",
+  "Could not identify the new chat. Open it from the chat list to continue.": "无法确认新建的聊天。请从聊天列表打开它后继续。",
   "Use the packaged aides app to start a local server, or start AidesServer manually.": "请使用打包后的 Aides 应用启动本机 App Server。",
   "A Toolkit mail grant requires a local analysis Worker.": "工具箱邮件授权需要本地分析助手。",
   "A participating device was revoked.": "一台参与任务的设备已被撤销授权。",

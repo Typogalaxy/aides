@@ -646,8 +646,8 @@ final class Workspace {
         }
     }
 
-    func createChat(_ title: String, areaID: UUID? = nil, projectID: UUID? = nil) async -> UUID? {
-        let id = UUID()
+    func createChat(_ title: String, areaID: UUID?, projectID: UUID?, id: UUID) async -> UUID? {
+        if state.chats.contains(where: { $0.id == id }) { return id }
         var created: UUID?
         await perform {
             if isPreview {
@@ -659,13 +659,20 @@ final class Workspace {
             }
             let isHome = areaID == nil && projectID == nil
             let known = Set(state.chats.map(\.id))
-            try await update([isHome ? "threads" : "chats"], ChatRequest(id: id, title: title, projectID: projectID, areaID: areaID))
-            if state.chats.contains(where: { $0.id == id }) {
+            let response: AppState = try await authenticated().post(
+                [isHome ? "threads" : "chats"], body: ChatRequest(id: id, title: title, projectID: projectID, areaID: areaID)
+            )
+            apply(response)
+            if response.chats.contains(where: { $0.id == id }) {
                 created = id
             } else if isHome {
-                created = state.chats.last {
+                let matches = response.chats.filter {
                     $0.title == title && $0.projectID == nil && $0.areaID == nil && !known.contains($0.id)
-                }?.id
+                }
+                if matches.count == 1 { created = matches.first?.id }
+            }
+            if created == nil {
+                throw ServerError.response(status: 409, message: "Could not identify the new chat. Open it from the chat list to continue.")
             }
         }
         return created
@@ -691,6 +698,15 @@ final class Workspace {
     ) async -> Bool {
         var sent = false
         await perform {
+            if isPreview {
+                guard let index = state.chats.firstIndex(where: { $0.id == chatID }) else { return }
+                try updatePreviewWorkspace { next in
+                    next.chats[index].modelID = modelID
+                    next.chats[index].messages.append(Message(message, role: .user, attachments: attachments.map(\.label)))
+                }
+                sent = true
+                return
+            }
             try await update(
                 ["threads", chatID.uuidString, attachments.isEmpty ? "messages" : "attachment-messages"],
                 MessageRequest(

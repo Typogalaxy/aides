@@ -82,6 +82,7 @@ struct ChatSearchOverlay: View {
                     .defaultScrollAnchor(.top)
                     .id(query)
                 }
+                .defaultFocus($searchFocused, true)
                 .frame(width: min(620, max(0, geometry.size.width - 48)),
                        height: min(420, max(0, geometry.size.height - 80)))
                 .background(.regularMaterial, in: .rect(cornerRadius: 16))
@@ -97,7 +98,10 @@ struct ChatSearchOverlay: View {
             }
         }
         .ignoresSafeArea(.container, edges: .top)
-        .onAppear { searchFocused = true }
+        .task {
+            await Task.yield()
+            searchFocused = true
+        }
         .onExitCommand(perform: close)
     }
 }

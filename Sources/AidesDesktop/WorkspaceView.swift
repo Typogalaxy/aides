@@ -12,7 +12,8 @@ struct WorkspaceView: View {
     @ViewState private var navigation = WorkspaceNavigation()
     @ViewState private var drafts: [UUID: String] = [:]
     @ViewState private var draftAttachments: [UUID: [ChatFileAttachment]] = [:]
-    @ViewState private var unconnectedDraft = ""
+    @ViewState private var unsentChats: [DraftChatLocation: Chat] = [.home: DraftChatLocation.home.makeChat()]
+    @ViewState private var createdChatIDs: [UUID: UUID] = [:]
     @ViewState private var creationSheet: CreationSheet?
     @ViewState private var showsChatSidebar = true
     @ViewState private var showsChatSearch = false
@@ -96,13 +97,13 @@ struct WorkspaceView: View {
                 .ignoresSafeArea(.container, edges: .top)
             } else if showsLocalCatalog {
                 LocalModelCatalogModal(workspace: workspace, library: localModels) {
-                    showsChatSearch = false
-            showsLocalCatalog = false
+                    showsLocalCatalog = false
                 }
                 .ignoresSafeArea(.container, edges: .top)
             }
         }
         .onChange(of: workspace.workspaceResetRevision) {
+            showsChatSearch = false
             showsLocalCatalog = false
             localModels.reset()
         }
@@ -117,11 +118,7 @@ struct WorkspaceView: View {
             }
         case .project(let areaID):
             NewProjectSheet(workspace: workspace, areaID: areaID)
-        case .chat(let location, let projectID):
-            NewChatSheet(workspace: workspace, areaID: location.areaID, projectID: projectID) { id in
-                navigate(to: location)
-                selectChat(id)
-            }
+
         }
     }
 
@@ -176,7 +173,8 @@ struct WorkspaceView: View {
         .onChange(of: workspace.workspaceResetRevision) {
             drafts.removeAll()
             draftAttachments.removeAll()
-            unconnectedDraft = ""
+            unsentChats = [.home: DraftChatLocation.home.makeChat()]
+            createdChatIDs.removeAll()
             creationSheet = nil
             navigation = WorkspaceNavigation()
             reconcileNavigation()
@@ -197,7 +195,7 @@ struct WorkspaceView: View {
                 openSettings: { navigation.show(.areaSettings) },
                 newProject: { creationSheet = .project(area.id) },
                 adoptProject: { projectID in Task { await workspace.adoptProject(projectID, into: area.id) } },
-                newChat: { projectID in creationSheet = .chat(.area(area.id), projectID) },
+                newChat: { projectID in showComposer(at: .init(location: .area(area.id), projectID: projectID)) },
                 openChat: selectChat(_:)
             )
         } else {
@@ -208,7 +206,7 @@ struct WorkspaceView: View {
                     set: { if let id = $0 { selectChat(id) } }
                 ),
                 canCreateChat: canCreate,
-                newChat: { creationSheet = .chat(.home, nil) },
+                newChat: { showComposer(at: .home) },
                 search: { showsChatSearch = true }
             )
         }
@@ -222,18 +220,52 @@ struct WorkspaceView: View {
     private func reconcileNavigation() {
         guard workspace.isConnected else { return }
         navigation.reconcile(areas: workspace.state.areas, projects: workspace.state.projects, chats: workspace.state.chats)
-        if navigation.location == .home, navigation.page == nil,
-           let id = scopedChats.last(where: { $0.archivedAt == nil })?.id {
-            selectChat(id)
+        if navigation.location == .home, navigation.page == nil {
+            let isComposing = unsentChats[.home].map {
+                $0.modelID != nil || !drafts[$0.id, default: ""].isEmpty || !draftAttachments[$0.id, default: []].isEmpty
+            } ?? false
+            if !isComposing, let id = scopedChats.last(where: { $0.archivedAt == nil })?.id {
+                selectChat(id)
+            } else {
+                showComposer(at: .home)
+            }
         }
     }
 
     private func selectChat(_ id: UUID) {
         guard scopedChats.contains(where: { $0.id == id }) else { return }
         navigation.show(.chat(id))
-        if navigation.location == .home, !unconnectedDraft.isEmpty {
-            if drafts[id, default: ""].isEmpty { drafts[id] = unconnectedDraft }
-            unconnectedDraft = ""
+    }
+
+    private func showComposer(at destination: DraftChatLocation) {
+        if unsentChats[destination] == nil {
+            unsentChats[destination] = destination.makeChat()
+        }
+        navigation.show(.compose(destination))
+    }
+
+    private func sendFirstMessage(
+        _ message: String, model: ModelProfile, attachments: [ChatFileAttachment],
+        from pendingChat: Chat, at destination: DraftChatLocation
+    ) async {
+        let revision = workspace.workspaceResetRevision
+        let title = String(message.prefix(while: { !$0.isNewline }).prefix(72)).trimmed
+        guard let id = await workspace.createChat(title.isEmpty ? L10n.text("New Chat") : title,
+                                                  areaID: pendingChat.areaID, projectID: pendingChat.projectID,
+                                                  id: createdChatIDs[pendingChat.id] ?? pendingChat.id),
+              workspace.workspaceResetRevision == revision else { return }
+        if id != pendingChat.id { createdChatIDs[pendingChat.id] = id }
+        guard await workspace.send(message, in: id, modelID: model.id,
+                                   approveCloud: !model.kind.isLocal, attachments: attachments),
+              workspace.workspaceResetRevision == revision else { return }
+        let latest = drafts.removeValue(forKey: pendingChat.id) ?? message
+        let files = draftAttachments.removeValue(forKey: pendingChat.id) ?? attachments
+        if latest.trimmed != message { drafts[id] = latest }
+        if files.map(\.id) != attachments.map(\.id) { draftAttachments[id] = files }
+        createdChatIDs.removeValue(forKey: pendingChat.id)
+        unsentChats[destination] = destination.makeChat()
+        if navigation.location == destination.location, navigation.page == .compose(destination) {
+            selectChat(id)
         }
     }
 
@@ -350,19 +382,9 @@ struct WorkspaceView: View {
     private var detailPage: some View {
         if workspace.isConnected, let id = navigation.page?.chatID,
            let current = scopedChats.first(where: { $0.id == id }) {
-            ChatView(
-                workspace: workspace,
-                chat: current,
-                draft: Binding(
-                    get: { drafts[current.id, default: ""] },
-                    set: { drafts[current.id] = $0 }
-                ),
-                draftAttachments: Binding(
-                    get: { draftAttachments[current.id, default: []] },
-                    set: { draftAttachments[current.id] = $0 }
-                )
-            )
-            .id(current.id)
+            chatView(current)
+        } else if case let .compose(destination) = navigation.page, let draft = unsentChats[destination] {
+            chatView(draft, destination: destination)
         } else if let area = currentArea {
             if navigation.page == .areaSettings {
                 AreaSettingsView(workspace: workspace, area: area)
@@ -370,53 +392,36 @@ struct WorkspaceView: View {
             } else {
                 AreaDashboard()
             }
-        } else {
-            VStack(spacing: 0) {
-                Spacer()
-                EmptyWorkspaceComposer(draft: $unconnectedDraft)
-                if canCreate {
-                    Button(L10n.text("New Chat")) { creationSheet = .chat(.home, nil) }
-                }
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let draft = unsentChats[.home] {
+            chatView(draft, destination: .home)
         }
+    }
+
+    private func chatView(_ chat: Chat, destination: DraftChatLocation? = nil) -> some View {
+        let composition = destination.map { destination in
+            ChatView.Composition(
+                selectModel: { model in unsentChats[destination]?.modelID = model },
+                send: { message, model, attachments in
+                    await sendFirstMessage(message, model: model, attachments: attachments, from: chat, at: destination)
+                }
+            )
+        }
+        return ChatView(
+            workspace: workspace, chat: chat,
+            draft: Binding(get: { drafts[chat.id, default: ""] }, set: { drafts[chat.id] = $0 }),
+            draftAttachments: Binding(
+                get: { draftAttachments[chat.id, default: []] }, set: { draftAttachments[chat.id] = $0 }
+            ),
+            composition: composition
+        )
+        .id(chat.id)
     }
 
     private enum CreationSheet: Hashable, Identifiable {
         case area
         case project(UUID)
-        case chat(WorkspaceLocation, UUID?)
 
         var id: Self { self }
-    }
-}
-
-private struct EmptyWorkspaceComposer: View {
-    @Binding var draft: String
-    @Environment(\.desktopTypography) private var typography
-
-    var body: some View {
-        ChatComposerCard {
-            ChatComposerInput(text: $draft, placeholder: L10n.text("Write a message…"), fontSize: typography.contentSize, send: {})
-                .padding(.vertical, 4)
-                .padding(.horizontal, 3)
-            HStack {
-                Spacer()
-                Button(L10n.text("Choose model")) {}
-                Button {} label: {
-                    Image(systemName: "paperplane.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                        .background(.secondary.opacity(0.12), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.text("Send"))
-            }
-            .disabled(true)
-        }
-        .accessibilityIdentifier("empty-workspace-composer")
     }
 }
 

@@ -7,6 +7,12 @@ struct ChatView: View {
     let chat: Chat
     @Binding var draft: String
     @Binding var draftAttachments: [ChatFileAttachment]
+    let composition: Composition?
+
+    struct Composition {
+        let selectModel: (UUID) -> Void
+        let send: (String, ModelProfile, [ChatFileAttachment]) async -> Void
+    }
 
     @Environment(\.desktopTypography) private var typography
 
@@ -37,7 +43,7 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if chat.messages.isEmpty && chat.archivedAt == nil {
-                chatHeader
+                if composition == nil { chatHeader }
                 Spacer()
                 composerArea
                 Spacer()
@@ -201,7 +207,7 @@ struct ChatView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            let prompt = L10n.text("Message \(chatTitle(chat))…")
+            let prompt = composition == nil ? L10n.text("Message \(chatTitle(chat))…") : L10n.text("Write a message…")
             ChatComposerInput(text: $draft, placeholder: prompt, fontSize: typography.contentSize, send: sendDraft)
                 .padding(.vertical, 4)
                 .padding(.horizontal, 3)
@@ -264,7 +270,11 @@ struct ChatView: View {
             Section(title) {
                 ForEach(models) { model in
                     Button {
-                        Task { await workspace.selectModel(model.id, in: chat.id) }
+                        if let composition {
+                            composition.selectModel(model.id)
+                        } else {
+                            Task { await workspace.selectModel(model.id, in: chat.id) }
+                        }
                     } label: {
                         if model.id == selectedModel?.id {
                             Label(model.name, systemImage: "checkmark")
@@ -423,6 +433,10 @@ struct ChatView: View {
         let attachments = draftAttachments
         let chatID = chat.id
         Task {
+            if let composition {
+                await composition.send(message, selectedModel, attachments)
+                return
+            }
             if await workspace.send(
                 message, in: chatID, modelID: selectedModel.id, approveCloud: !selectedModel.kind.isLocal,
                 attachments: attachments
@@ -557,52 +571,6 @@ private struct ChatMessageView: View {
             return String(line)
         }
         return ([summary] + changes).joined(separator: "\n")
-    }
-}
-
-struct NewChatSheet: View {
-    let workspace: Workspace
-    let areaID: UUID?
-    let projectID: UUID?
-    let onCreated: (UUID) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @ViewState private var title = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            PageHeading(L10n.text("New Chat"))
-            VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.text("Title")).desktopUIFont(.callout, weight: .medium)
-                TextField(L10n.text("Title"), text: $title)
-                    .labelsHidden()
-                    .accessibilityLabel(L10n.text("Title"))
-                    .textFieldStyle(.roundedBorder)
-            }
-            if let error = workspace.error {
-                Text(L10n.error(error))
-                    .desktopUIFont(.callout)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack {
-                Spacer()
-                Button(L10n.text("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(L10n.text("Create")) {
-                    Task {
-                        if let id = await workspace.createChat(title.trimmed, areaID: areaID, projectID: projectID) {
-                            dismiss()
-                            onCreated(id)
-                        }
-                    }
-                }
-                .buttonStyle(.desktopFlatProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(title.trimmed.isEmpty || title.trimmed.count > 120 || workspace.isWorking)
-            }
-        }
-        .padding(22)
-        .frame(width: 415)
     }
 }
 
