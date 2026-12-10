@@ -2,44 +2,44 @@ import AidesCore
 import Testing
 @testable import AidesDesktop
 
-@Test func areasKeepTheirOwnChatAndSettingsTabs() {
+@Test func areaPagesReplaceEachOtherAndHomeKeepsItsChat() {
     let first = Area(name: "First", icon: .folder, sortOrder: 0)
     let second = Area(name: "Second", icon: .star, sortOrder: 1)
     let homeChat = Chat(title: "Home", role: .task)
     let areaChat = Chat(title: "First chat", role: .task, areaID: first.id)
     var navigation = WorkspaceNavigation()
 
-    navigation.select(.chat(homeChat.id))
+    navigation.show(.chat(homeChat.id))
     navigation.navigate(to: .area(first.id))
-    #expect(navigation.selection == .dashboard)
-    navigation.select(.chat(areaChat.id))
-    navigation.select(.areaSettings)
+    #expect(navigation.page == .dashboard)
+    navigation.show(.chat(areaChat.id))
+    #expect(navigation.page == .chat(areaChat.id))
+    navigation.show(.areaSettings)
+    #expect(navigation.page == .areaSettings)
+    navigation.navigate(to: .area(first.id))
+    #expect(navigation.page == .dashboard)
 
     navigation.navigate(to: .area(second.id))
-    #expect(navigation.tabs == [.dashboard])
-    #expect(navigation.selection == .dashboard)
+    #expect(navigation.page == .dashboard)
     navigation.navigate(to: .home)
-    #expect(navigation.tabs == [.chat(homeChat.id)])
-    #expect(navigation.selection == .chat(homeChat.id))
+    #expect(navigation.page == .chat(homeChat.id))
     navigation.navigate(to: .area(first.id))
-    #expect(navigation.tabs == [.dashboard, .chat(areaChat.id), .areaSettings])
-    #expect(navigation.selection == .dashboard)
+    #expect(navigation.page == .dashboard)
 }
 
-@Test func reconciliationClosesOutOfScopeTabsAfterMembershipChanges() {
+@Test func reconciliationReturnsToDashboardAfterMembershipChanges() {
     let first = Area(name: "First", icon: .folder, sortOrder: 0)
     let second = Area(name: "Second", icon: .star, sortOrder: 1)
     var project = Project(name: "Existing project", areaID: first.id)
     var chat = Chat(title: "Project chat", role: .task, projectID: project.id, areaID: first.id)
     var navigation = WorkspaceNavigation()
     navigation.navigate(to: .area(first.id))
-    navigation.select(.chat(chat.id))
+    navigation.show(.chat(chat.id))
 
     project.areaID = second.id
     chat.areaID = second.id
     navigation.reconcile(areas: [first, second], projects: [project], chats: [chat])
-    #expect(navigation.tabs == [.dashboard])
-    #expect(navigation.selection == .dashboard)
+    #expect(navigation.page == .dashboard)
     #expect(!WorkspaceLocation.home.contains(chat, projectIDs: [project.id]))
     #expect(WorkspaceLocation.area(second.id).contains(chat, projectIDs: [project.id]))
 

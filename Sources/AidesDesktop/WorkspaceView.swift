@@ -157,13 +157,7 @@ struct WorkspaceView: View {
                 if hasSidebar { Divider() }
                 VStack(spacing: 0) {
                     connectionBanner
-                    if currentArea != nil {
-                        AreaTabBar(
-                            tabs: navigation.tabs, selection: navigation.selection, title: title(for:),
-                            select: { navigation.select($0) }, close: { navigation.close($0) }
-                        )
-                    }
-                    tabContent
+                    detailPage
                         .id(workspace.workspaceResetRevision)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -197,10 +191,10 @@ struct WorkspaceView: View {
                 projects: workspace.state.projects.filter { $0.areaID == area.id },
                 legacyProjects: workspace.state.projects.filter { $0.areaID == nil },
                 chats: workspace.isConnected ? scopedChats : [],
-                selection: navigation.selection?.chatID,
+                selection: navigation.page?.chatID,
                 canEdit: canCreate,
                 search: { showsChatSearch = true },
-                openSettings: { navigation.select(.areaSettings) },
+                openSettings: { navigation.show(.areaSettings) },
                 newProject: { creationSheet = .project(area.id) },
                 adoptProject: { projectID in Task { await workspace.adoptProject(projectID, into: area.id) } },
                 newChat: { projectID in creationSheet = .chat(.area(area.id), projectID) },
@@ -210,7 +204,7 @@ struct WorkspaceView: View {
             ChatSidebar(
                 chats: workspace.isConnected ? scopedChats : [],
                 selection: Binding(
-                    get: { navigation.selection?.chatID },
+                    get: { navigation.page?.chatID },
                     set: { if let id = $0 { selectChat(id) } }
                 ),
                 canCreateChat: canCreate,
@@ -228,7 +222,7 @@ struct WorkspaceView: View {
     private func reconcileNavigation() {
         guard workspace.isConnected else { return }
         navigation.reconcile(areas: workspace.state.areas, projects: workspace.state.projects, chats: workspace.state.chats)
-        if navigation.location == .home, navigation.selection == nil,
+        if navigation.location == .home, navigation.page == nil,
            let id = scopedChats.last(where: { $0.archivedAt == nil })?.id {
             selectChat(id)
         }
@@ -236,18 +230,10 @@ struct WorkspaceView: View {
 
     private func selectChat(_ id: UUID) {
         guard scopedChats.contains(where: { $0.id == id }) else { return }
-        navigation.select(.chat(id))
+        navigation.show(.chat(id))
         if navigation.location == .home, !unconnectedDraft.isEmpty {
             if drafts[id, default: ""].isEmpty { drafts[id] = unconnectedDraft }
             unconnectedDraft = ""
-        }
-    }
-
-    private func title(for tab: WorkspaceTab) -> String {
-        switch tab {
-        case .dashboard: L10n.text("Dashboard")
-        case .areaSettings: L10n.text("Area Settings")
-        case .chat(let id): scopedChats.first { $0.id == id }.map(chatTitle) ?? L10n.text("Chat")
         }
     }
 
@@ -361,8 +347,8 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder
-    private var tabContent: some View {
-        if workspace.isConnected, let id = navigation.selection?.chatID,
+    private var detailPage: some View {
+        if workspace.isConnected, let id = navigation.page?.chatID,
            let current = scopedChats.first(where: { $0.id == id }) {
             ChatView(
                 workspace: workspace,
@@ -378,7 +364,7 @@ struct WorkspaceView: View {
             )
             .id(current.id)
         } else if let area = currentArea {
-            if navigation.selection == .areaSettings {
+            if navigation.page == .areaSettings {
                 AreaSettingsView(workspace: workspace, area: area)
                     .id(area.id)
             } else {
