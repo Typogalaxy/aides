@@ -16,10 +16,25 @@ require_release_configuration() {
     done
 }
 require_release_configuration AIDES_UPDATE_PUBLIC_KEY AIDES_SPARKLE_PRIVATE_KEY
+identity="${AIDES_CODESIGN_IDENTITY:--}"
+notarize="${AIDES_NOTARIZE:-0}"
+case "$notarize" in
+    0) ;;
+    1)
+        if [[ "$identity" == - ]]; then
+            printf 'Notarization requires a Developer ID signing identity.\n' >&2
+            exit 64
+        fi
+        require_release_configuration AIDES_NOTARY_P8 AIDES_NOTARY_KEY_ID AIDES_NOTARY_ISSUER
+        ;;
+    *)
+        printf 'AIDES_NOTARIZE must be 0 or 1.\n' >&2
+        exit 64
+        ;;
+esac
 
-if [[ "${AIDES_CODESIGN_IDENTITY:--}" != - ]]; then
-    require_release_configuration AIDES_DEVELOPER_ID_P12 AIDES_DEVELOPER_ID_PASSWORD \
-        AIDES_NOTARY_P8 AIDES_NOTARY_KEY_ID AIDES_NOTARY_ISSUER
+if [[ "$identity" != - ]]; then
+    require_release_configuration AIDES_DEVELOPER_ID_P12 AIDES_DEVELOPER_ID_PASSWORD
 
     stage="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/aides-sign.XXXXXX")"
     keychain="$stage/release.keychain-db"
@@ -30,8 +45,7 @@ if [[ "${AIDES_CODESIGN_IDENTITY:--}" != - ]]; then
     trap cleanup EXIT
     password="$(openssl rand -hex 24)"
     printf '%s' "$AIDES_DEVELOPER_ID_P12" | base64 -D > "$stage/developer-id.p12"
-    printf '%s' "$AIDES_NOTARY_P8" | base64 -D > "$stage/notary.p8"
-    unset AIDES_DEVELOPER_ID_P12 AIDES_NOTARY_P8
+    unset AIDES_DEVELOPER_ID_P12
     security create-keychain -p "$password" "$keychain"
     security set-keychain-settings -lut 3600 "$keychain"
     security unlock-keychain -p "$password" "$keychain"
@@ -40,8 +54,12 @@ if [[ "${AIDES_CODESIGN_IDENTITY:--}" != - ]]; then
     unset AIDES_DEVELOPER_ID_PASSWORD
 
     export AIDES_CODESIGN_KEYCHAIN="$keychain"
-    export AIDES_NOTARY_KEY_FILE="$stage/notary.p8"
+    if [[ "$notarize" == 1 ]]; then
+        printf '%s' "$AIDES_NOTARY_P8" | base64 -D > "$stage/notary.p8"
+        export AIDES_NOTARY_KEY_FILE="$stage/notary.p8"
+    fi
 fi
+unset AIDES_NOTARY_P8
 
 export AIDES_UPDATE_FEED_URL="https://github.com/$1/releases/latest/download/appcast.xml"
 export AIDES_BUILD_PRODUCTS_DIR="$4"

@@ -118,20 +118,29 @@ and verifies the downloaded DMG before extraction. The workflow uses its run
 number as the Sparkle build number. Publish stable releases in version order
 through this workflow so the latest release always includes the signed feed.
 
-The workflow defaults to ad hoc code signing without Apple notarization. To
-also use Developer ID and notarize the DMG, configure these additional
-environment secrets:
+The workflow defaults to ad hoc code signing. With an ad hoc signature,
+macOS identifies each build separately and may prompt again for access to
+existing device pairing credentials in Keychain.
+
+To keep the app's signing identity stable across releases, sign every release
+with a Developer ID Application certificate from the same Apple Developer
+team. Set `AIDES_CODESIGN_IDENTITY` to the certificate name in the
+`macos-release` environment, and set these environment secrets:
 
 | Secret | Contents |
 | --- | --- |
 | `AIDES_DEVELOPER_ID_P12` | Base64-encoded Developer ID Application certificate and private key exported as a password-protected PKCS#12 file |
 | `AIDES_DEVELOPER_ID_PASSWORD` | Password for that PKCS#12 export |
-| `AIDES_NOTARY_P8` | Base64-encoded App Store Connect team API key file used by the Apple notary service |
 
-Set these additional environment variables:
+Keep the existing Sparkle key and bundle identifier when changing the code
+signing identity. On the first Developer ID release, macOS may ask once more
+for permission to use an existing Keychain item.
+
+To opt into Apple notarization, also set the environment variable
+`AIDES_NOTARIZE` to `1` and configure:
 
 | Variable | Contents |
 | --- | --- |
-| `AIDES_CODESIGN_IDENTITY` | Developer ID Application certificate name |
-| `AIDES_NOTARY_KEY_ID` | App Store Connect team API key ID |
-| `AIDES_NOTARY_ISSUER` | App Store Connect issuer ID |
+| `AIDES_NOTARY_P8` (secret) | Base64-encoded App Store Connect team API key file |
+| `AIDES_NOTARY_KEY_ID` (variable) | App Store Connect team API key ID |
+| `AIDES_NOTARY_ISSUER` (variable) | App Store Connect issuer ID |

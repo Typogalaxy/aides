@@ -10,6 +10,7 @@ build_number="${2:-1}"
 output_dir="${AIDES_DIST_DIR:-$repo/dist}"
 swiftpm_dir="${AIDES_PACKAGE_SWIFTPM_DIR:-$repo/.build}"
 identity="${AIDES_CODESIGN_IDENTITY:--}"
+notarize="${AIDES_NOTARIZE:-0}"
 feed_url="${AIDES_UPDATE_FEED_URL:-}"
 update_key="${AIDES_UPDATE_PUBLIC_KEY:-}"
 
@@ -17,6 +18,19 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$build_number" =~ ^[1-9][0-
     printf 'Usage: package.sh [major.minor.patch] [positive build number]\n' >&2
     exit 64
 fi
+case "$notarize" in
+    0) ;;
+    1)
+        if [[ "$identity" == - || -z "${AIDES_NOTARY_KEY_FILE:-}" || -z "${AIDES_NOTARY_KEY_ID:-}" || -z "${AIDES_NOTARY_ISSUER:-}" ]]; then
+            printf 'Notarization requires Developer ID signing and App Store Connect notarization credentials.\n' >&2
+            exit 64
+        fi
+        ;;
+    *)
+        printf 'AIDES_NOTARIZE must be 0 or 1.\n' >&2
+        exit 64
+        ;;
+esac
 if [[ "$(uname -m)" != arm64 || "${AIDES_ENABLE_MLX:-1}" == 0 ]]; then
     printf 'The Aides DMG requires a native Apple-silicon build with MLX enabled.\n' >&2
     exit 1
@@ -139,15 +153,15 @@ dmg="$stage/$file_name"
 image_kib="$(du -sk "$stage/image" | cut -f 1)"
 hdiutil create -volname Aides -srcfolder "$stage/image" -size "$((image_kib * 2 + 32768))k" -format UDZO "$dmg" >/dev/null
 if [[ "$identity" != - ]]; then
-    if [[ -z "${AIDES_NOTARY_KEY_FILE:-}" || -z "${AIDES_NOTARY_KEY_ID:-}" || -z "${AIDES_NOTARY_ISSUER:-}" ]]; then
-        printf 'A Developer ID release also requires App Store Connect notarization credentials.\n' >&2
-        exit 1
-    fi
     "${sign[@]}" "$dmg"
+fi
+if [[ "$notarize" == 1 ]]; then
     xcrun notarytool submit "$dmg" --wait --key "$AIDES_NOTARY_KEY_FILE" \
         --key-id "$AIDES_NOTARY_KEY_ID" --issuer "$AIDES_NOTARY_ISSUER" >&2
     xcrun stapler staple "$dmg" >&2
     xcrun stapler validate "$dmg" >&2
+elif [[ "$identity" != - ]]; then
+    printf 'This DMG is signed with Developer ID and has no Apple notarization.\n' >&2
 fi
 mv -f "$dmg" "$output_dir/$file_name"
 printf '%s\n' "$output_dir/$file_name"
