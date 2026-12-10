@@ -11,6 +11,31 @@ struct ModelClientTests {
         #expect(output.inputTokens == nil)
     }
 
+    @Test func trimsOptionalContextBeforeLosingRequiredInput() throws {
+        let retainedHistory: [ModelMessage] = [.init(role: .user, text: "Keep this recent question"),
+                                             .init(role: .assistant, text: "Keep this recent answer")]
+        let oldHistory: [ModelMessage] = [.init(role: .user, text: String(repeating: "x", count: 1_050_000)),
+                                         .init(role: .assistant, text: "Old answer")]
+        let context = ModelContext(
+            applicationInstructions: "Required application instructions",
+            preference: .init(text: "默认用中文", revision: 7), history: oldHistory + retainedHistory,
+            currentMessage: .init(role: .user, text: "Answer in English."),
+            excerpts: [.init(chatID: UUID(), messageID: UUID(), text: "Old fixture excerpt")],
+            attachments: [.init(name: "optional.txt", text: "Optional fixture attachment")]
+        )
+        let fitted = try context.fittingRequestLimit()
+        #expect(fitted.history.map(\.text) == retainedHistory.map(\.text))
+        #expect(fitted.excerpts.isEmpty)
+        #expect(fitted.attachments.isEmpty)
+        #expect(fitted.applicationInstructions == context.applicationInstructions)
+        #expect(fitted.currentMessage.text == context.currentMessage.text)
+        #expect(fitted.preference?.text == context.preference?.text)
+
+        let tooLarge = ModelContext(applicationInstructions: context.applicationInstructions,
+                                    currentMessage: .init(role: .user, text: oldHistory[0].text))
+        #expect(throws: ModelExecutionError.inputLimit) { try tooLarge.fittingRequestLimit() }
+    }
+
     @Test func mlxStreamsVisibleChunksWithoutHTTP() async throws {
         let chunks = RecordedChunks()
         let local = MLXModelLocation(
@@ -96,7 +121,9 @@ struct ModelClientTests {
         for (event, expected) in [
             (#"data: {"type":"response.output_text.delta","delta":"Partial"}"#, ModelExecutionError.unavailable),
             (#"data: {"type":"response.failed","response":{"status":"failed","error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#,
-             ModelExecutionError.rateLimited)
+             ModelExecutionError.rateLimited),
+            (#"data: {"type":"response.failed","response":{"status":"failed","error":{"code":"context_length_exceeded"}}}"#,
+             ModelExecutionError.inputLimit)
         ] {
             let client = ModelClient(exchange: { _ in throw TestError.unexpectedRequest }) { _, receive in
                 try await receive(Data(event.utf8))
@@ -208,6 +235,13 @@ struct ModelClientTests {
         let client = ModelClient { _ in fixture("Private provider error", status: 429) }
 
         await #expect(throws: ModelExecutionError.rateLimited) {
+            try await client.generate(request(.openAI, "https://api.openai.com", apiKey: "example-key"))
+        }
+    }
+
+    @Test func reportsHttpPayloadOverflowAsAnInputLimit() async {
+        let client = ModelClient { _ in fixture("Private provider error", status: 413) }
+        await #expect(throws: ModelExecutionError.inputLimit) {
             try await client.generate(request(.openAI, "https://api.openai.com", apiKey: "example-key"))
         }
     }
