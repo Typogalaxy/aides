@@ -3,7 +3,13 @@ import Foundation
 
 enum CloudPreviewData {
     static let bundleID = "org.typogalaxy.aides.preview"
-    static var isPreview: Bool { Bundle.main.bundleIdentifier == bundleID }
+    static var isPreview: Bool {
+#if AIDES_CANVAS_HOST
+        true
+#else
+        Bundle.main.bundleIdentifier == bundleID
+#endif
+    }
 
     static func initialState() -> AppState {
         var state = AppState()

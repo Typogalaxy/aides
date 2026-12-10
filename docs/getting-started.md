@@ -57,6 +57,14 @@ one-time invite on the host or from the Devices settings of an already paired
 client. Enter the private HTTPS address and code on the other Mac. See the
 [private networking example](../scripts/macos/README.md).
 
+## SwiftUI Canvas previews
+
+Open [AidesCanvas.xcodeproj](../AidesCanvas.xcodeproj) in Xcode and select
+**Aides Canvas → My Mac**. Open a view under **AidesDesktop**, such as
+`ChatView.swift`, and choose **Editor → Canvas**, then **Resume**.
+This Debug-only app target uses sample data and does not start the App
+Server. Keep using `Package.swift` for the regular build and tests.
+
 ## Build and verify
 
 Use `swift test` for tests and `python3 scripts/test-server.py /path/to/AidesServer`

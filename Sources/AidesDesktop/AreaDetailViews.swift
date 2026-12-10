@@ -72,3 +72,13 @@ struct AreaSettingsView: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Area dashboard") {
+    WorkspaceCanvas(location: .area(CanvasExamples.area.id))
+}
+
+#Preview("Area settings") {
+    WorkspaceCanvas(location: .area(CanvasExamples.area.id), page: .areaSettings)
+}
+#endif

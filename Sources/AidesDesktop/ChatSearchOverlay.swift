@@ -111,3 +111,9 @@ func matchingChats(_ chats: [Chat], query: String) -> [Chat] {
         chat.archivedAt == nil && (text.isEmpty || chatTitle(chat).localizedStandardContains(text))
     }
 }
+
+#if DEBUG
+#Preview("Search chats") {
+    WorkspaceCanvas(page: .chat(CanvasExamples.homeChat.id), search: true)
+}
+#endif

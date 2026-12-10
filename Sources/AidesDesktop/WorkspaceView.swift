@@ -446,3 +446,33 @@ struct PageHeading: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+#if DEBUG
+extension WorkspaceView {
+    init(
+        canvasWorkspace: Workspace,
+        updates: DesktopUpdates,
+        location: WorkspaceLocation,
+        page: WorkspacePage?,
+        settings: SettingsPane?,
+        search: Bool
+    ) {
+        self.init(workspace: canvasWorkspace, updates: updates)
+        var initialNavigation = WorkspaceNavigation()
+        initialNavigation.navigate(to: location)
+        if let page { initialNavigation.show(page) }
+        _navigation = ViewState(initialValue: initialNavigation)
+        _showsSettings = ViewState(initialValue: settings != nil)
+        _settingsPane = ViewState(initialValue: settings ?? .models)
+        _showsChatSearch = ViewState(initialValue: search)
+    }
+}
+
+#Preview("Home") {
+    WorkspaceCanvas()
+}
+
+#Preview("Compact window") {
+    WorkspaceCanvas(page: .chat(CanvasExamples.homeChat.id), width: 820, height: 550)
+}
+#endif

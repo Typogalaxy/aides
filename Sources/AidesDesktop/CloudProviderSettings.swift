@@ -570,3 +570,10 @@ private struct CloudSeriesLogo: View {
         })
     }()
 }
+
+#if DEBUG
+#Preview("Add cloud provider") {
+    CloudProviderModal(workspace: CanvasExamples.makeWorkspace(), dialog: .add, dismiss: {})
+        .aidesCanvasFrame()
+}
+#endif

@@ -300,3 +300,10 @@ struct LocalModelCatalogModal: View {
         let retryCount: Int
     }
 }
+
+#if DEBUG
+#Preview("Local model catalog") {
+    LocalModelCatalogModal(workspace: CanvasExamples.makeWorkspace(), library: LocalModelLibrary(), dismiss: {})
+        .aidesCanvasFrame()
+}
+#endif

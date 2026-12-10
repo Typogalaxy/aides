@@ -649,3 +649,17 @@ private extension ChatAttachmentLabel {
         return kind == .folder ? "folder" : "doc"
     }
 }
+
+#if DEBUG
+#Preview("New chat") {
+    WorkspaceCanvas(page: .compose(.home))
+}
+
+#Preview("Chat with messages") {
+    WorkspaceCanvas(page: .chat(CanvasExamples.homeChat.id))
+}
+
+#Preview("Project chat") {
+    WorkspaceCanvas(location: .area(CanvasExamples.area.id), page: .chat(CanvasExamples.projectChat.id))
+}
+#endif

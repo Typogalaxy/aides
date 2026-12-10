@@ -191,3 +191,10 @@ private struct RemoteConnection {
     let code: String
     let name: String
 }
+
+#if DEBUG
+#Preview("Server & Devices") {
+    WorkspaceCanvas(settings: .devices)
+        .allowsHitTesting(false)
+}
+#endif

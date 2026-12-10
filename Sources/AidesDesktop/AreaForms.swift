@@ -137,3 +137,15 @@ struct NewProjectSheet: View {
         .accessibilityIdentifier("new-project-sheet")
     }
 }
+
+#if DEBUG
+#Preview("New area") {
+    NewAreaSheet(workspace: CanvasExamples.makeWorkspace(), onCreated: { _ in })
+        .buttonStyle(.desktopFlat)
+}
+
+#Preview("New project") {
+    NewProjectSheet(workspace: CanvasExamples.makeWorkspace(), areaID: CanvasExamples.area.id)
+        .buttonStyle(.desktopFlat)
+}
+#endif

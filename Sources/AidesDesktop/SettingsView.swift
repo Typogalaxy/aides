@@ -268,3 +268,19 @@ private struct ApplicationSettingsView: View {
         .formStyle(.grouped)
     }
 }
+
+#if DEBUG
+#Preview("Models") {
+    WorkspaceCanvas(settings: .models)
+}
+
+#Preview("Appearance") {
+    WorkspaceCanvas(settings: .appearance)
+        .allowsHitTesting(false)
+}
+
+#Preview("Application") {
+    WorkspaceCanvas(settings: .application)
+        .allowsHitTesting(false)
+}
+#endif
