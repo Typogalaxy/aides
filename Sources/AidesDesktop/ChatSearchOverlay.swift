@@ -71,8 +71,7 @@ struct ChatSearchOverlay: View {
                                     .padding(10)
                             }
                             ForEach(results) { chat in
-                                ChatSidebarRow(chat: chat, selected: false,
-                                               icon: chat.archivedAt == nil ? nil : "archivebox") {
+                                ChatSidebarRow(chat: chat, selected: false) {
                                     openChat(chat.id)
                                 }
                             }
@@ -109,7 +108,6 @@ struct ChatSearchOverlay: View {
 func matchingChats(_ chats: [Chat], query: String) -> [Chat] {
     let text = query.trimmed
     return chats.reversed().filter { chat in
-        text.isEmpty || chatTitle(chat).localizedStandardContains(text) ||
-            chat.messages.contains { $0.text.localizedStandardContains(text) }
+        chat.archivedAt == nil && (text.isEmpty || chatTitle(chat).localizedStandardContains(text))
     }
 }
