@@ -157,6 +157,7 @@ public struct WorkItem: Codable, Identifiable, Sendable {
     public let projectID: UUID?
     public var modelID: UUID?
     public var cloudCredentialRevision: Int?
+    public var cloudPreferenceRevision: Int?
     public let kind: WorkKind
     public let parentID: UUID?
     public let scheduleID: UUID?
@@ -180,7 +181,7 @@ public struct WorkItem: Codable, Identifiable, Sendable {
     public var updatedAt: Date
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, chatID = "threadID", projectID, modelID, cloudCredentialRevision, kind
+        case id, title, chatID = "threadID", projectID, modelID, cloudCredentialRevision, cloudPreferenceRevision, kind
         case parentID, scheduleID, instruction, approvedCloud, sharedMemories, computerObservationID
         case toolkitGrant, toolkitMailGrant, toolkitMailSuggestion, toolkitReceipt, toolkitLocalSelection
         case toolkitLocalDeviceID, toolkitSuggestion, toolkitSuggestionMessageID

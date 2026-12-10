@@ -42,22 +42,66 @@ extension ModelRequest {
 }
 
 struct WireMessage: Encodable {
-    let role: String
-    let content: String
-    let images: [Data]?
+    enum Content: Encodable {
+        case text(String)
+        case blocks([TextBlock])
 
-    init(role: String, content: String, images: [Data]? = nil) {
-        self.role = role
-        self.content = content
-        self.images = images
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case let .text(text): try container.encode(text)
+            case let .blocks(blocks): try container.encode(blocks)
+            }
+        }
+    }
+
+    struct TextBlock: Encodable {
+        enum Kind: String, Encodable {
+            case text
+            case inputText = "input_text"
+        }
+
+        let type: Kind
+        let text: String
+    }
+
+    let role: String
+    let content: Content
+
+    init(role: String, content: String) {
+        self.init(role: role, content: .text(content))
     }
 
     init(_ message: ModelMessage) {
-        self.init(
-            role: message.role.rawValue,
-            content: message.text,
-            images: message.images.flatMap { $0.isEmpty ? nil : $0 }
-        )
+        self.init(role: message.role.rawValue, content: message.text)
+    }
+
+    private init(role: String, content: Content) {
+        self.role = role
+        self.content = content
+    }
+
+    static func encodeConversation(
+        _ request: ModelRequest, textBlockType: TextBlock.Kind? = nil
+    ) throws -> [Self] {
+        guard let context = request.context else { return request.messages.map(Self.init) }
+
+        var messages = context.history.map(Self.init)
+        let current = context.currentMessage
+        let content: Content
+        if let textBlockType {
+            let material = try context.referenceBlocks()
+            if material.isEmpty {
+                content = .text(current.text)
+            } else {
+                let blocks = (material + [current.text]).map { TextBlock(type: textBlockType, text: $0) }
+                content = .blocks(blocks)
+            }
+        } else {
+            content = .text(try context.currentTextWithReferences())
+        }
+        messages.append(Self(role: current.role.rawValue, content: content))
+        return messages
     }
 }
 

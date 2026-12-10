@@ -193,6 +193,9 @@ struct AidesService: Sendable {
                 guard input.approveCloud == true else {
                     throw Abort(.forbidden, reason: "Authorize sending this message to the selected cloud provider.")
                 }
+                if let revision = input.cloudPreferenceRevision, revision != state.app.settings.preferenceRevision {
+                    throw Abort(.conflict, reason: "The reply preference changed. Refresh it before sending.")
+                }
                 do { try CloudBoundary.validate(text) } catch {
                     throw Abort(.badRequest, reason: error.localizedDescription)
                 }
@@ -224,6 +227,7 @@ struct AidesService: Sendable {
                 chatID: id, modelID: model.id, kind: .chat, approvedCloud: !model.kind.isLocal
             )
             reply.cloudCredentialRevision = state.app.cloudConnection(for: model)?.credentialRevision
+            reply.cloudPreferenceRevision = model.kind.isLocal ? nil : input.cloudPreferenceRevision
             state.app.tasks.append(reply)
             state.replyMessages[reply.id] = message.id
             if !attachments.isEmpty {

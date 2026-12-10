@@ -12,7 +12,7 @@ extension ModelClient {
             payload: OpenAIInput(
                 model: request.model,
                 instructions: request.system,
-                input: request.messages.map(WireMessage.init),
+                input: try WireMessage.encodeConversation(request, textBlockType: .inputText),
                 maxOutputTokens: request.maxOutputTokens
             ),
             headers: ["Authorization": "Bearer " + (try request.checkedAPIKey())],
@@ -31,7 +31,8 @@ extension ModelClient {
         http.setValue("application/json", forHTTPHeaderField: "Content-Type")
         http.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         http.httpBody = try JSONEncoder().encode(OpenAIInput(
-            model: request.model, instructions: request.system, input: request.messages.map(WireMessage.init),
+            model: request.model, instructions: request.system,
+            input: try WireMessage.encodeConversation(request, textBlockType: .inputText),
             maxOutputTokens: nil, stream: true
         ))
         let events = OpenAIStream(onText: onText)
@@ -68,9 +69,12 @@ private actor OpenAIStream {
         case "response.incomplete":
             throw ModelExecutionError.outputLimit
         case "error", "response.failed":
-            if event.code == "subscription_sharing_usage_limit_exceeded"
-                || event.response?.error?.code == "subscription_sharing_usage_limit_exceeded" {
+            let codes = [event.code, event.response?.error?.code]
+            if codes.contains("subscription_sharing_usage_limit_exceeded") {
                 throw ModelExecutionError.rateLimited
+            }
+            if codes.contains("context_length_exceeded") {
+                throw ModelExecutionError.inputLimit
             }
             throw ModelExecutionError.rejected
         default: break
@@ -137,6 +141,9 @@ private struct OpenAIOutput: Decodable {
     }
 
     func modelOutput(networkBytes: Int) throws -> ModelOutput {
+        if status == "failed", error?.code == "context_length_exceeded" {
+            throw ModelExecutionError.inputLimit
+        }
         if status == "incomplete", incompleteDetails?.reason == "max_output_tokens" {
             throw ModelExecutionError.outputLimit
         }

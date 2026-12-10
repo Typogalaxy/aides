@@ -110,24 +110,20 @@ actor JobRunner {
     private func generate(
         _ work: WorkItem, model: ModelProfile, snapshot: ServerState
     ) async throws -> ModelOutput {
-        guard model.kind.isLocal || work.approvedCloud else {
-            throw StorageError("Cloud execution requires approval.")
-        }
-        let input = work.instruction
-        let cloudHistory = model.kind.isLocal ? [] : ChatContextPreparation.approvedCloudHistory(for: work, in: snapshot)
-        var dispatchState = snapshot
-        if !model.kind.isLocal {
-            let reviewedText = (cloudHistory.map(\.text) + [input]).joined(separator: "\n\n")
+        let context = try ChatContextPreparation.prepare(
+            work: work, model: model, snapshot: snapshot, attachmentState: await store.snapshot()
+        )
+        let dispatchState: ServerState
+        if model.kind.isLocal {
+            dispatchState = snapshot
+        } else {
+            let reviewedText = try context.reviewableText()
             try CloudBoundary.validate(reviewedText)
             try await LocalReview.check("Send approved material to \(model.kind.rawValue)", data: reviewedText,
                                         in: snapshot, library: localModels)
             try Task.checkCancellation()
-            let current = await store.snapshot()
-            dispatchState = current
-            guard current.app.settings.reviewModelID == snapshot.app.settings.reviewModelID,
-                  current.app.tasks.contains(where: { $0.id == work.id && $0.approvedCloud && $0.status == .running }) else {
-                throw StorageError("The approval or review policy changed before dispatch.")
-            }
+            dispatchState = await store.snapshot()
+            try Self.checkCloudDispatch(work, reviewedState: snapshot, current: dispatchState)
         }
         guard let activeModel = dispatchState.app.models.first(where: { $0.id == model.id }),
               dispatchState.app.canUse(activeModel, interactively: true) else {
@@ -159,7 +155,9 @@ actor JobRunner {
         if activeModel.kind == .chatGPT {
             guard let connection else { throw ModelExecutionError.unauthorized }
             key = try await chatGPT.accessToken(for: connection.id)
+            try Task.checkCancellation()
             let current = await store.snapshot()
+            try Self.checkCloudDispatch(work, reviewedState: snapshot, current: current)
             guard current.app.models.contains(where: { $0.id == activeModel.id }),
                   current.app.canUse(activeModel, interactively: true),
                   current.app.cloudConnection(for: activeModel)?.credentialRevision == connection.credentialRevision else {
@@ -172,15 +170,10 @@ actor JobRunner {
             key = nil
         }
 
-        let context = try ChatContextPreparation.prepare(
-            work: work, model: activeModel, snapshot: snapshot,
-            attachmentState: await store.snapshot(), cloudHistory: cloudHistory
-        )
+        try Task.checkCancellation()
         let request = ModelRequest(
             provider: provider, endpoint: endpoint, model: activeModel.model, apiKey: key,
-            system: context.system, messages: context.messages, maxOutputTokens: 2_048,
-            cloudMethod: connection?.method,
-            discardableHistoryCount: context.discardableHistoryCount
+            context: context, maxOutputTokens: 2_048, cloudMethod: connection?.method
         )
         guard let chatID = work.chatID, let origin = snapshot.replyMessages[work.id] else {
             throw StorageError("The original chat message is unavailable.")
@@ -196,6 +189,20 @@ actor JobRunner {
         }
         return try await client.generateStreaming(request) { [weak self] delta in
             await self?.appendReplyDelta(delta, id: work.id)
+        }
+    }
+
+    private static func checkCloudDispatch(
+        _ work: WorkItem, reviewedState: ServerState, current: ServerState
+    ) throws {
+        guard current.app.settings.reviewModelID == reviewedState.app.settings.reviewModelID,
+              current.app.tasks.contains(where: {
+                  $0.id == work.id && $0.approvedCloud && $0.status == .running &&
+                      $0.cloudPreferenceRevision == work.cloudPreferenceRevision
+              }),
+              work.cloudPreferenceRevision == nil ||
+                  current.app.settings.preferenceRevision == work.cloudPreferenceRevision else {
+            throw StorageError("The approval or review policy changed before dispatch.")
         }
     }
 

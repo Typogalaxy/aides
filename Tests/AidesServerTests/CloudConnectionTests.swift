@@ -46,6 +46,7 @@ import Vapor
             ]
             for (text, approveCloud, expected) in rejectedMessages {
                 let input = NewMessage(text: text, modelID: standardModel.id, approveCloud: approveCloud,
+                                       cloudPreferenceRevision: nil,
                                        computerObservation: nil, attachments: nil, toolkitResourceID: nil, toolkitMailAccountID: nil)
                 do {
                     _ = try await service.message(in: dialog.id, input: input, deviceID: first)

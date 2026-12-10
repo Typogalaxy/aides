@@ -12,7 +12,7 @@ extension ModelClient {
             payload: AnthropicInput(
                 model: request.model,
                 system: request.system,
-                messages: request.messages.map(WireMessage.init),
+                messages: try WireMessage.encodeConversation(request, textBlockType: .text),
                 maxTokens: request.maxOutputTokens
             ),
             headers: [

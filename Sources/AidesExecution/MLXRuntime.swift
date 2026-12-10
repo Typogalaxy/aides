@@ -49,7 +49,7 @@ public enum MLXRuntimeError: LocalizedError, Sendable {
         case .missingModel: "The verified MLX model could not be opened. Download it again."
         case .unsupportedModel: "This MLX model’s architecture is unsupported by the bundled runtime."
         case .insufficientMemory: "The model and its context exceed the available MLX memory budget."
-        case .contextExceeded: "This message exceeds the model’s context window. Shorten it or increase the context window in Settings → Models."
+        case .contextExceeded: "The current message and required context exceed this model’s context window. Shorten the message or increase the window in Settings → Models."
         case .queueFull: "The local inference queue is full. Try again later."
         case .modelInUse: "This MLX model is running or queued. Try again when it is idle."
         }
@@ -156,7 +156,8 @@ public actor MLXRuntime {
         onText: @escaping @Sendable (String) async -> Void
     ) async throws -> ModelOutput {
         #if canImport(MLX)
-        guard local.supportsImages || !request.messages.contains(where: { $0.images?.isEmpty == false }) else {
+        let hasImages = request.context?.images.isEmpty == false || request.messages.contains { $0.images?.isEmpty == false }
+        guard local.supportsImages || !hasImages else {
             throw ModelExecutionError.invalidConfiguration
         }
         try await acquire(local.modelID)
@@ -165,19 +166,8 @@ public actor MLXRuntime {
         let model = try await container(for: local)
         return try await model.perform { context in
             try Task.checkCancellation()
-            var messages: [Chat.Message] = []
-            if let system = request.system { messages.append(.system(system)) }
-            for message in request.messages {
-                let images = try (message.images ?? []).map { data -> UserInput.Image in
-                    guard let image = CIImage(data: data), !image.extent.isEmpty else {
-                        throw ModelExecutionError.invalidConfiguration
-                    }
-                    return .ciImage(image)
-                }
-                messages.append(message.role == .user
-                    ? .user(message.text, images: images)
-                    : .assistant(message.text))
-            }
+            var selectedContext = request.context
+            var messages = try Self.chatMessages(for: request, context: selectedContext)
             let templateOptions: [String: any Sendable]? = request.requiresCompleteOutput
                 ? ["enable_thinking": false] : nil
             var input = try await context.processor.prepare(
@@ -187,13 +177,21 @@ public actor MLXRuntime {
             let initialHistoryCount = min(request.discardableHistoryCount, request.messages.count - 1)
             var historyCount = initialHistoryCount
             let replyAllowance = min(request.maxOutputTokens, local.contextLength / 4)
-            while historyCount > 0 && input.text.tokens.size > local.contextLength - replyAllowance {
+            // Include the actual template and any vision tokens in every budget check.
+            while input.text.tokens.size > local.contextLength - replyAllowance {
                 try Task.checkCancellation()
-                messages.remove(at: firstHistoryIndex)
-                historyCount -= 1
-                while historyCount > 0 && request.messages[initialHistoryCount - historyCount].role == .assistant {
+                if let selected = selectedContext {
+                    guard let trimmed = selected.discardingOldestOptionalContent() else { break }
+                    selectedContext = trimmed
+                    messages = try Self.chatMessages(for: request, context: trimmed)
+                } else {
+                    guard historyCount > 0 else { break }
                     messages.remove(at: firstHistoryIndex)
                     historyCount -= 1
+                    while historyCount > 0 && request.messages[initialHistoryCount - historyCount].role == .assistant {
+                        messages.remove(at: firstHistoryIndex)
+                        historyCount -= 1
+                    }
                 }
                 input = try await context.processor.prepare(input: UserInput(chat: messages, additionalContext: templateOptions))
             }
@@ -260,6 +258,32 @@ public actor MLXRuntime {
     }
 
     #if canImport(MLX)
+    nonisolated static func chatMessages(for request: ModelRequest, context: ModelContext?) throws -> [Chat.Message] {
+        let system: String?
+        let messages: [ModelMessage]
+        if let context {
+            system = context.applicationInstructions
+            // One user turn works with chat templates that require alternating roles.
+            let current = try context.currentTextWithReferences()
+            messages = context.history + [.init(role: .user, text: current, images: context.images)]
+        } else {
+            system = request.system
+            messages = request.messages
+        }
+
+        var chat = system.map { [Chat.Message.system($0)] } ?? []
+        for message in messages {
+            let images = try (message.images ?? []).map { data -> UserInput.Image in
+                guard let image = CIImage(data: data), !image.extent.isEmpty else {
+                    throw ModelExecutionError.invalidConfiguration
+                }
+                return .ciImage(image)
+            }
+            chat.append(message.role == .user ? .user(message.text, images: images) : .assistant(message.text))
+        }
+        return chat
+    }
+
     private nonisolated static func metalDevice() throws -> any MTLDevice {
         guard let device = MTLCreateSystemDefaultDevice() else { throw MLXRuntimeError.noMetalDevice }
         guard let executable = Bundle.main.executableURL else { throw MLXRuntimeError.missingMetalLibrary }

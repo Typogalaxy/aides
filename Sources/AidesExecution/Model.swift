@@ -24,14 +24,18 @@ public struct ModelMessage: Codable, Sendable {
     public let text: String
     public let images: [Data]?
     public let localOnly: Bool?
+    public let sourceMessageID: UUID?
 
     static let maximumImageBytes = 512 * 1_024
 
-    public init(role: Role, text: String, images: [Data]? = nil, localOnly: Bool? = nil) {
+    public init(
+        role: Role, text: String, images: [Data]? = nil, localOnly: Bool? = nil, sourceMessageID: UUID? = nil
+    ) {
         self.role = role
         self.text = text
         self.images = images
         self.localOnly = localOnly
+        self.sourceMessageID = sourceMessageID
     }
 }
 
@@ -40,8 +44,15 @@ public struct ModelRequest: Sendable {
     public let endpoint: URL
     public let model: String
     public let apiKey: String?
-    public let system: String?
-    public let messages: [ModelMessage]
+    private let legacySystem: String?
+    private let legacyMessages: [ModelMessage]
+    public let context: ModelContext?
+    public var system: String? { context?.applicationInstructions ?? legacySystem }
+    public var messages: [ModelMessage] {
+        guard let context else { return legacyMessages }
+        return context.history + [context.currentMessage]
+    }
+    static let maximumInputBytes = 1_048_576
     public let maxOutputTokens: Int
     public let cloudMethod: CloudConnectionMethod?
     public let localModel: MLXModelLocation?
@@ -59,19 +70,29 @@ public struct ModelRequest: Sendable {
         cloudMethod: CloudConnectionMethod? = nil,
         localModel: MLXModelLocation? = nil,
         requiresCompleteOutput: Bool = false,
-        discardableHistoryCount: Int = 0
+        discardableHistoryCount: Int = 0,
+        context: ModelContext? = nil
     ) {
         self.provider = provider
         self.endpoint = endpoint
         self.model = model
         self.apiKey = apiKey
-        self.system = system
-        self.messages = messages
+        legacySystem = system
+        legacyMessages = messages
+        self.context = context
         self.maxOutputTokens = maxOutputTokens
         self.cloudMethod = cloudMethod
         self.localModel = localModel
         self.requiresCompleteOutput = requiresCompleteOutput
         self.discardableHistoryCount = discardableHistoryCount
+    }
+
+    public init(
+        provider: ModelProvider, endpoint: URL, model: String, apiKey: String? = nil, context: ModelContext,
+        maxOutputTokens: Int = 2_048, cloudMethod: CloudConnectionMethod? = nil, localModel: MLXModelLocation? = nil
+    ) {
+        self.init(provider: provider, endpoint: endpoint, model: model, apiKey: apiKey, messages: [],
+                  maxOutputTokens: maxOutputTokens, cloudMethod: cloudMethod, localModel: localModel, context: context)
     }
 
     func validate() throws {
@@ -90,8 +111,23 @@ public struct ModelRequest: Sendable {
             throw ModelExecutionError.invalidConfiguration
         }
 
+        if let context {
+            guard legacyMessages.isEmpty, legacySystem == nil, context.currentMessage.role == .user,
+                  context.attachments.isEmpty || provider.isLocal,
+                  messages.allSatisfy({ $0.images?.isEmpty != false && ($0.localOnly != true || provider.isLocal) }) else {
+                throw ModelExecutionError.invalidConfiguration
+            }
+            if !context.images.isEmpty {
+                try validateImages(context.images, role: .user)
+            }
+            guard try context.inputBytes() <= Self.maximumInputBytes, messages.count <= 1_024 else {
+                throw ModelExecutionError.inputLimit
+            }
+            return
+        }
+
         // Bound allocation before encoding, including transcripts loaded from disk.
-        var remaining = 1_048_576 - (system?.utf8.count ?? 0)
+        var remaining = Self.maximumInputBytes - (system?.utf8.count ?? 0)
         guard remaining >= 0, messages.count <= 1_024 else {
             throw ModelExecutionError.inputLimit
         }
@@ -101,17 +137,21 @@ public struct ModelRequest: Sendable {
             }
             remaining -= message.text.utf8.count
             if let images = message.images, !images.isEmpty {
-                guard provider == .mlx, localModel?.supportsImages == true, message.role == .user else {
-                    throw ModelExecutionError.invalidConfiguration
-                }
-                guard images.count == 1, let image = images.first, !image.isEmpty,
-                      image.count <= ModelMessage.maximumImageBytes else {
-                    throw ModelExecutionError.inputLimit
-                }
+                try validateImages(images, role: message.role)
                 // Count the base64 expansion against the input budget.
-                remaining -= ((image.count + 2) / 3) * 4
+                remaining -= ((images[0].count + 2) / 3) * 4
             }
             guard remaining >= 0 else { throw ModelExecutionError.inputLimit }
+        }
+    }
+
+    private func validateImages(_ images: [Data], role: ModelMessage.Role) throws {
+        guard provider == .mlx, localModel?.supportsImages == true, role == .user else {
+            throw ModelExecutionError.invalidConfiguration
+        }
+        guard images.count == 1, let image = images.first, !image.isEmpty,
+              image.count <= ModelMessage.maximumImageBytes else {
+            throw ModelExecutionError.inputLimit
         }
     }
 
@@ -121,9 +161,9 @@ public struct ModelRequest: Sendable {
     }
 
     public func usingLocalModel(_ location: MLXModelLocation) -> Self {
-        Self(provider: provider, endpoint: endpoint, model: model, apiKey: apiKey, system: system,
-             messages: messages, maxOutputTokens: maxOutputTokens, cloudMethod: cloudMethod, localModel: location,
-             requiresCompleteOutput: requiresCompleteOutput, discardableHistoryCount: discardableHistoryCount)
+        Self(provider: provider, endpoint: endpoint, model: model, apiKey: apiKey, system: legacySystem,
+             messages: legacyMessages, maxOutputTokens: maxOutputTokens, cloudMethod: cloudMethod, localModel: location,
+             requiresCompleteOutput: requiresCompleteOutput, discardableHistoryCount: discardableHistoryCount, context: context)
     }
 }
 

@@ -20,6 +20,7 @@ struct NewMessage: Decodable {
     let text: String
     let modelID: UUID?
     let approveCloud: Bool?
+    let cloudPreferenceRevision: Int?
     let computerObservation: LegacyWorkspaceValue?
     let attachments: [ChatFileAttachment]?
     let toolkitResourceID: UUID?

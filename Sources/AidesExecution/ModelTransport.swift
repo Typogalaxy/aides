@@ -106,6 +106,7 @@ enum ModelTransport {
         switch status {
         case 200: break
         case 401, 403: throw ModelExecutionError.unauthorized
+        case 413: throw ModelExecutionError.inputLimit
         case 429: throw ModelExecutionError.rateLimited
         case 408, 425, 500...599: throw ModelExecutionError.unavailable
         case 400...499: throw ModelExecutionError.rejected
