@@ -93,6 +93,7 @@ struct ChatSearchOverlay: View {
                         .allowsHitTesting(false)
                 }
                 .shadow(color: .black.opacity(0.17), radius: 22, y: 10)
+                .offset(y: -min(36, geometry.size.height * 0.05))
                 .accessibilityIdentifier("chat-search-overlay")
             }
         }
