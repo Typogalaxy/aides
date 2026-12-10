@@ -36,6 +36,48 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 configured() { plutil -extract "EnvironmentVariables.$1" raw "$configuration" 2>/dev/null || true; }
 valid_workspace_id() { [[ "$1" =~ ^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$ ]]; }
 is_loaded() { launchctl print "$service" >/dev/null 2>&1; }
+
+service_pid() {
+    launchctl list | awk -v label="$label" '$3 == label && $1 ~ /^[0-9]+$/ { print $1 }'
+}
+
+start_loaded_service() {
+    local pid expected mapped current_pid attempt
+    launchctl enable "$service"
+    pid="$(service_pid)"
+    if [[ -z "$pid" ]]; then
+        launchctl kickstart "$service"
+        return
+    fi
+
+    # A running process keeps its mapped executable after Sparkle or Finder
+    # replaces the bundle. The path alone can still point to the new file.
+    expected="$(/usr/bin/stat -f '%Xd:%i' "$server")"
+    mapped="$(/usr/sbin/lsof -a -p "$pid" -d txt -F fDin 2>/dev/null | awk '
+        /^D/ { device = substr($0, 2); sub(/^0x/, "", device) }
+        /^i/ { inode = substr($0, 2) }
+        /^n.*\/AidesServer( \(deleted\))?$/ && device != "" && inode != "" { print device ":" inode }
+        /^f/ { device = inode = "" }
+    ')" || true
+    if grep -Fqx "$expected" <<< "$mapped"; then return; fi
+
+    current_pid="$(service_pid)"
+    if [[ "$current_pid" != "$pid" ]]; then
+        # launchd is already replacing the old process.
+        launchctl kickstart "$service"
+        return
+    fi
+    [[ -n "$mapped" ]] || fail 'Could not identify the running local App Server.'
+    [[ "$(plutil -extract ProgramArguments.0 raw "$configuration")" == "$server" ]] ||
+        fail 'The local App Server runs from a different Aides installation. Open that copy of Aides.'
+    launchctl kill SIGTERM "$service"
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        [[ "$(service_pid)" != "$pid" ]] && return
+        sleep 0.1
+    done
+    fail 'The previous local App Server is still shutting down. Try again shortly.'
+}
+
 is_disabled() {
     local listing
     listing="$(launchctl print-disabled "$domain")" || return 1
@@ -93,8 +135,7 @@ case "${1:-}" in
     start)
         if is_loaded; then
             [[ -z "$selected" || "$configured_data" == "$data_dir" ]] || fail 'The running service owns a different local workspace.'
-            launchctl enable "$service"
-            launchctl kickstart "$service"
+            start_loaded_service
             exit
         fi
         mkdir -p "$agents" "$log_dir"

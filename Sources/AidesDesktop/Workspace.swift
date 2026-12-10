@@ -293,7 +293,8 @@ final class Workspace {
     }
 
     private func waitForLocalService(_ client: ServerClient) async throws {
-        for _ in 0..<30 {
+        // launchd may wait up to its ten-second throttle interval after a restart.
+        for _ in 0..<50 {
             try Task.checkCancellation()
             do {
                 let _: HealthResponse = try await client.get(["health"])
@@ -842,16 +843,20 @@ enum LocalService {
             process.executableURL = executable
             process.arguments = [command] + arguments
             process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+            process.standardError = command == "start" ? output : FileHandle.nullDevice
             try process.run()
             let data = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
+            let message = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             guard process.terminationStatus == 0 else {
+                if command == "start", !message.isEmpty {
+                    throw ServerError.response(status: 500, message: message)
+                }
                 throw ServerError.response(
                     status: 500, message: "The background service could not complete “\(command)”."
                 )
             }
-            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            return message
         }.value
     }
 }

@@ -39,10 +39,11 @@ DMG. **Settings → Application** also offers a manual check. This works with
 ad-hoc-signed DMGs and requires no appcast or Developer ID.
 
 The app includes `AidesServer` and a per-user launch agent helper. A local
-server keeps running after the desktop window closes. After updating the host
-Mac, restart the background service once active work reaches a safe stopping
-point so it loads the new executable. Use **Settings → Server & Devices** to
-view the active server and switch this Mac to client mode. A Mac in client mode
+server keeps running after the desktop window closes. On the first launch
+after Sparkle installs an update or Finder replaces the app, Aides restarts the
+local service if it is still running the previous executable. Use
+**Settings → Server & Devices** to view the active server and switch this Mac
+to client mode. A Mac in client mode
 keeps its local App Server disabled across restarts.
 
 ## Cloud Models preview
