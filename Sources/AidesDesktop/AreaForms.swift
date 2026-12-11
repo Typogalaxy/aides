@@ -63,7 +63,7 @@ struct NewAreaSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            PageHeading(L10n.text("Create New Area"))
+            PageHeading(L10n.text("New Area"))
             AreaDetailsFields(name: $name, icon: $icon)
 
             if let error = workspace.error {

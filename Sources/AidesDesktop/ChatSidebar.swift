@@ -12,33 +12,58 @@ struct ChatSidebar: View {
     let newChat: (UUID?) -> Void
     let archiveChat: (UUID) -> Void
     let openChat: (UUID) -> Void
+    @ViewState private var listContentHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 17) {
-                    if let area {
-                        AreaSidebar(
-                            area: area, chats: chats, selection: selection, canEdit: canEdit,
-                            newChat: newChat, archiveChat: archiveChat, openChat: openChat
-                        )
-                    }
-                    ChatSidebarSection(title: L10n.text("Chats")) {
-                        ChatSidebarAction(title: L10n.text("New Chat"), icon: "square.and.pencil") { newChat(nil) }
-                            .disabled(!canEdit)
-                            .keyboardShortcut("n", modifiers: [.command, .shift])
-                        ChatSidebarRows(
-                            chats: area == nil ? chats : chats.filter { $0.projectID == nil }, selection: selection,
-                            showsRecent: true, canArchive: canEdit, archiveChat: archiveChat, openChat: openChat
-                        )
+            GeometryReader { viewport in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        sections
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listContentHeight = $0 }
+                        SidebarContextMenu(items: contextMenuItems)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: max(14, viewport.size.height - listContentHeight))
+                        .accessibilityHidden(true)
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 14)
             }
         }
+    }
+
+    private var contextMenuItems: [SidebarContextMenu.Item] {
+        var items: [SidebarContextMenu.Item] = [
+            .init(title: L10n.text("New Chat"), symbol: "square.and.pencil",
+                  action: canEdit ? { newChat(nil) } : nil)
+        ]
+        if let area {
+            items.append(.init(title: L10n.text("New Project"), symbol: "folder.badge.plus",
+                               action: canEdit ? area.newProject : nil))
+        }
+        return items
+    }
+
+    private var sections: some View {
+        VStack(alignment: .leading, spacing: 17) {
+            if let area {
+                AreaSidebar(
+                    area: area, chats: chats, selection: selection, canEdit: canEdit,
+                    newChat: newChat, archiveChat: archiveChat, openChat: openChat
+                )
+            }
+            ChatSidebarSection(title: L10n.text("Chats")) {
+                ChatSidebarAction(title: L10n.text("New Chat"), icon: "square.and.pencil") { newChat(nil) }
+                    .disabled(!canEdit)
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                ChatSidebarRows(
+                    chats: area == nil ? chats : chats.filter { $0.projectID == nil }, selection: selection,
+                    showsRecent: true, canArchive: canEdit, archiveChat: archiveChat, openChat: openChat
+                )
+            }
+        }
+        .padding(.horizontal, 8)
     }
 
     private var header: some View {

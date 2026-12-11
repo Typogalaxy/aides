@@ -382,7 +382,9 @@ struct WorkspaceView: View {
                 }
             }
 
-            AreaRailContextMenu(canCreateArea: canCreate) { creationSheet = .area }
+            SidebarContextMenu(items: [
+                .init(title: L10n.text("New Area"), symbol: "plus", action: canCreate ? { creationSheet = .area } : nil)
+            ])
                 .frame(maxWidth: .infinity, minHeight: 28, maxHeight: .infinity)
                 .accessibilityHidden(true)
 

@@ -1,22 +1,25 @@
 import AppKit
 import SwiftUI
 
-struct AreaRailContextMenu: NSViewRepresentable {
-    let canCreateArea: Bool
-    let createArea: () -> Void
+struct SidebarContextMenu: NSViewRepresentable {
+    struct Item {
+        let title: String
+        let symbol: String
+        let action: (() -> Void)?
+    }
+
+    let items: [Item]
 
     func makeNSView(context: Context) -> MenuTarget {
         MenuTarget()
     }
 
     func updateNSView(_ view: MenuTarget, context: Context) {
-        view.canCreateArea = canCreateArea
-        view.createArea = createArea
+        view.items = items
     }
 
     final class MenuTarget: NSView {
-        var canCreateArea = false
-        var createArea: (() -> Void)?
+        var items: [Item] = []
 
         override var mouseDownCanMoveWindow: Bool { false }
 
@@ -30,21 +33,22 @@ struct AreaRailContextMenu: NSViewRepresentable {
 
             let menu = NSMenu()
             menu.autoenablesItems = false
-            let item = NSMenuItem(
-                title: L10n.text("Create New Area"),
-                action: #selector(openCreationForm),
-                keyEquivalent: ""
-            )
-            item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
-            item.target = self
-            item.isEnabled = canCreateArea
-            menu.addItem(item)
+            menu.minimumWidth = 200
+            for (index, entry) in items.enumerated() {
+                let item = NSMenuItem(title: entry.title, action: #selector(activate(_:)), keyEquivalent: "")
+                item.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
+                item.target = self
+                item.tag = index
+                item.isEnabled = entry.action != nil
+                menu.addItem(item)
+            }
             // AppKit constrains the menu to the screen containing the click.
             menu.popUp(positioning: nil, at: NSPoint(x: point.x + 4, y: point.y), in: self)
         }
 
-        @objc private func openCreationForm() {
-            createArea?()
+        @objc private func activate(_ item: NSMenuItem) {
+            guard items.indices.contains(item.tag) else { return }
+            items[item.tag].action?()
         }
     }
 }
