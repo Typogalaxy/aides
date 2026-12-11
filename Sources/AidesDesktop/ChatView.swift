@@ -28,6 +28,9 @@ struct ChatView: View {
     @ViewState private var followsLatestReply = true
     @ViewState private var isScrollingManually = false
     @ViewState private var visibleMessages: Set<UUID> = []
+    @ViewState private var scrollPosition = ScrollPosition(idType: UUID.self)
+    @ViewState private var scrollableHeight: CGFloat = 0
+    @ViewState private var scrubHeight: CGFloat?
 
     private var availableModels: [ModelProfile] {
         workspace.state.chatModels
@@ -137,7 +140,6 @@ struct ChatView: View {
                         }
                     }
                     .scrollTargetLayout()
-                    Color.clear.frame(height: 1).id("chat-end")
                 }
                 .frame(maxWidth: chatWidth)
                 .padding(.horizontal, 28)
@@ -160,16 +162,34 @@ struct ChatView: View {
                 }
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .scrollPosition($scrollPosition)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, geometry.contentSize.height - geometry.containerSize.height
+                    + geometry.contentInsets.top + geometry.contentInsets.bottom)
+            } action: { _, height in
+                scrollableHeight = height
+            }
             .overlay {
                 if hasTimeline {
                     ChatTimelineRail(
                         messages: chat.messages, visibleIDs: visibleMessages,
                         bookmarkedIDs: Set(storedBookmarks.split(separator: ",").compactMap { UUID(uuidString: String($0)) }),
                         jump: { id, animate in
+                            scrubHeight = nil
                             followsLatestReply = id == chat.messages.last?.id
-                            withAnimation(animate && !reduceMotion ? .easeOut(duration: 0.22) : nil) {
+                            // Far jumps land directly. Animating through hundreds of lazily measured rows
+                            // can change the scroll estimate while the animation is already in flight.
+                            let animation: Animation? = animate && !reduceMotion && visibleMessages.contains(id)
+                                ? .easeOut(duration: 0.16) : nil
+                            withAnimation(animation) {
                                 scroll.scrollTo(id, anchor: .top)
                             }
+                        },
+                        scrub: { fraction in
+                            followsLatestReply = false
+                            let height = scrubHeight ?? scrollableHeight
+                            scrubHeight = height
+                            scrollPosition.scrollTo(y: fraction * height)
                         },
                         toggleBookmark: toggleBookmark
                     )
@@ -195,7 +215,7 @@ struct ChatView: View {
             }
             .onChange(of: messages.last?.text) { _, _ in
                 if followsLatestReply, !isScrollingManually {
-                    scroll.scrollTo("chat-end", anchor: .bottom)
+                    scrollPosition.scrollTo(edge: .bottom)
                 }
             }
         }
@@ -561,7 +581,7 @@ private struct ChatMessageView: View {
                     .frame(maxWidth: 514, alignment: .trailing)
                 }
             } else if message.role == .assistant {
-                ChatMarkdownView(source: message.text, bodySize: typography.contentSize, codeSize: typography.codeSize)
+                ChatMarkdownView(source: message.text, bodySize: typography.contentSize, codeSize: typography.codeSize, streaming: isPreview)
             } else {
                 Text(systemMessageText)
                     .desktopUIFont(.body)

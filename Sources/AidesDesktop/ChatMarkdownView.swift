@@ -6,11 +6,12 @@ struct ChatMarkdownView: View {
     let source: String
     var bodySize: CGFloat = 13
     var codeSize: CGFloat = 12
+    var streaming = false
 
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let document = ChatMarkdownDocument(source)
+        let document = streaming ? ChatMarkdownDocument(source) : ChatMarkdownCache.document(for: source)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(document.sections.indices, id: \.self) { index in
                 let section = document.sections[index]
@@ -177,6 +178,34 @@ struct ChatMarkdownView: View {
         case .right: .trailing
         @unknown default: .leading
         }
+    }
+}
+
+@MainActor
+private enum ChatMarkdownCache {
+    private final class Entry: NSObject {
+        let document: ChatMarkdownDocument
+
+        init(_ document: ChatMarkdownDocument) {
+            self.document = document
+        }
+    }
+
+    private static let cache: NSCache<NSString, Entry> = {
+        let cache = NSCache<NSString, Entry>()
+        cache.countLimit = 256
+        cache.totalCostLimit = 4 * 1_024 * 1_024
+        return cache
+    }()
+
+    static func document(for source: String) -> ChatMarkdownDocument {
+        let cost = source.utf8.count
+        guard cost <= 32_768 else { return ChatMarkdownDocument(source) }
+        let key = source as NSString
+        if let hit = cache.object(forKey: key) { return hit.document }
+        let document = ChatMarkdownDocument(source)
+        cache.setObject(Entry(document), forKey: key, cost: max(512, cost * 4))
+        return document
     }
 }
 

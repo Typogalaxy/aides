@@ -1,7 +1,7 @@
 import AidesCore
 import SwiftUI
 
-struct ChatTimelineScale {
+struct ChatTimelineScale: Equatable {
     let count: Int
     let height: CGFloat
 
@@ -15,8 +15,12 @@ struct ChatTimelineScale {
 
     func nearest(to y: CGFloat) -> Int {
         guard count > 1, span > 0 else { return 0 }
-        let fraction = min(1, max(0, (y - start) / span))
-        return Int((fraction * CGFloat(count - 1)).rounded())
+        return Int((fraction(at: y) * CGFloat(count - 1)).rounded())
+    }
+
+    func fraction(at y: CGFloat) -> CGFloat {
+        guard span > 0 else { return 0 }
+        return min(1, max(0, (y - start) / span))
     }
 
     func contains(_ y: CGFloat) -> Bool {
@@ -35,33 +39,67 @@ struct ChatTimelineRail: View {
     let visibleIDs: Set<UUID>
     let bookmarkedIDs: Set<UUID>
     let jump: (UUID, Bool) -> Void
+    let scrub: (CGFloat) -> Void
     let toggleBookmark: (UUID) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredID: UUID?
     @State private var overRail = false
     @State private var overPreview = false
-    @State private var lastScrubbedID: UUID?
+    @State private var previewID: UUID?
+    @State private var lastScrubUpdate: ContinuousClock.Instant?
+    @State private var lastScrollUpdate: ContinuousClock.Instant?
+    @State private var isScrubbing = false
     @State private var accessibilityID: UUID?
+
+    private let indices: [UUID: Int]
+
+    init(
+        messages: [Message], visibleIDs: Set<UUID>, bookmarkedIDs: Set<UUID>,
+        jump: @escaping (UUID, Bool) -> Void, scrub: @escaping (CGFloat) -> Void,
+        toggleBookmark: @escaping (UUID) -> Void
+    ) {
+        self.messages = messages
+        self.visibleIDs = visibleIDs
+        self.bookmarkedIDs = bookmarkedIDs
+        self.jump = jump
+        self.scrub = scrub
+        self.toggleBookmark = toggleBookmark
+        indices = Dictionary(messages.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
 
     var body: some View {
         GeometryReader { geometry in
             let scale = ChatTimelineScale(count: messages.count, height: geometry.size.height)
-            let hovered = messages.firstIndex { $0.id == hoveredID }
-            let active = messages.firstIndex { $0.id == accessibilityID } ?? messages.firstIndex { visibleIDs.contains($0.id) }
+            let hovered = hoveredID.flatMap { indices[$0] }
+            let visible = Set(visibleIDs.compactMap { indices[$0] })
+            let active = accessibilityID.flatMap { indices[$0] } ?? visible.min()
 
             ZStack(alignment: .topLeading) {
-                rail(scale: scale, hovered: hovered, active: active)
+                rail(scale: scale, hovered: hovered, active: active, visible: visible)
                     .frame(width: Self.gutter, height: geometry.size.height)
-                if let hovered {
+                if !isScrubbing, let hovered = previewID.flatMap({ indices[$0] }) {
                     let width = min(295, max(1, geometry.size.width - Self.gutter - 12))
                     let height: CGFloat = 100
                     let center = min(max(height / 2, scale.position(of: hovered)), max(height / 2, geometry.size.height - height / 2))
                     preview(messages[hovered], at: hovered)
                         .frame(width: width, height: height)
-                        .position(x: Self.gutter + width / 2, y: center)
+                        .offset(x: Self.gutter, y: center - height / 2)
                         .onHover { overPreview = $0 }
+                        .transition(.opacity)
                 }
+            }
+        }
+        .task(id: isScrubbing ? nil : hoveredID) {
+            guard !isScrubbing, let hoveredID else { return }
+            // Avoid laying out a new preview for every mark passed at speed.
+            try? await Task.sleep(for: .milliseconds(52))
+            guard !Task.isCancelled else { return }
+            if previewID == nil {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.13)) { previewID = hoveredID }
+            } else {
+                previewID = hoveredID
             }
         }
         .onChange(of: visibleIDs) { _, ids in
@@ -73,38 +111,36 @@ struct ChatTimelineRail: View {
             try? await Task.sleep(for: .milliseconds(230))
             guard !Task.isCancelled else { return }
             hoveredID = nil
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.13)) {
+                previewID = nil
+            }
         }
     }
 
-    private func rail(scale: ChatTimelineScale, hovered: Int?, active: Int?) -> some View {
-        Canvas { context, _ in
-            for (index, message) in messages.enumerated() {
-                let isHovered = hovered == index
-                let isVisible = visibleIDs.contains(message.id)
-                let isBookmarked = bookmarkedIDs.contains(message.id)
-                if !isHovered && !isVisible && !isBookmarked && index != messages.count - 1 &&
-                    index % scale.drawingStride != 0 { continue }
+    private func rail(scale: ChatTimelineScale, hovered: Int?, active: Int?, visible: Set<Int>) -> some View {
+        let bookmarks = Set(bookmarkedIDs.compactMap { indices[$0] })
+        var marks = Set(stride(from: 0, to: messages.count, by: scale.drawingStride))
+        marks.formUnion(visible)
+        marks.formUnion(bookmarks)
+        marks.insert(messages.count - 1)
 
-                let distance = hovered.map { abs($0 - index) } ?? 4
-                let length = max(7, 19 - CGFloat(distance) * 4)
-                let y = scale.position(of: index)
-                let color: Color = if isBookmarked || isHovered { .accentColor }
-                    else if isVisible { .primary.opacity(0.53) }
-                    else { .secondary.opacity(0.38) }
-                let bar = CGRect(x: 10, y: y - 1, width: length, height: 2)
-                context.fill(Path(roundedRect: bar, cornerRadius: 1), with: .color(color))
-                if isBookmarked {
-                    context.fill(Path(ellipseIn: CGRect(x: bar.maxX + 3, y: y - 2, width: 4, height: 4)),
-                                 with: .color(color))
-                }
-            }
+        return ZStack {
+            ChatTimelineTicks(scale: scale, marks: marks.sorted(), visible: visible, bookmarks: bookmarks)
+                .equatable()
+            Capsule()
+                .fill(Color.accentColor)
+                .frame(width: 19, height: 3)
+                .opacity(hovered == nil ? 0 : 1)
+                .offset(x: 10, y: scale.position(of: hovered ?? active ?? 0) - 1.5)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .animation(reduceMotion || isScrubbing ? nil : .easeOut(duration: 0.10), value: hovered != nil)
+                .allowsHitTesting(false)
         }
         .contentShape(.rect)
         .onContinuousHover { phase in
             switch phase {
             case .active(let point):
-                overRail = scale.contains(point.y)
-                if overRail { hoveredID = messages[scale.nearest(to: point.y)].id }
+                updateHover(at: point.y, scale: scale)
             case .ended:
                 overRail = false
             }
@@ -112,17 +148,11 @@ struct ChatTimelineRail: View {
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { drag in
                 guard scale.contains(drag.startLocation.y), abs(drag.translation.height) >= 4 else { return }
-                let id = messages[scale.nearest(to: drag.location.y)].id
-                guard lastScrubbedID != id else { return }
-                lastScrubbedID = id
-                hoveredID = id
-                jump(id, false)
+                updateScrub(at: drag.location.y, scale: scale)
             }
             .onEnded { drag in
-                defer { lastScrubbedID = nil }
                 guard scale.contains(drag.startLocation.y) else { return }
-                let id = messages[scale.nearest(to: drag.location.y)].id
-                if lastScrubbedID != id { jump(id, lastScrubbedID == nil) }
+                finishInteraction(at: drag.location.y, scale: scale)
             })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.text("Chat timeline"))
@@ -143,6 +173,37 @@ struct ChatTimelineRail: View {
             Button(bookmarkLabel(for: id)) { toggleBookmark(id) }
         }
         .accessibilityIdentifier("chat-timeline-rail")
+    }
+
+    private func updateHover(at y: CGFloat, scale: ChatTimelineScale) {
+        overRail = scale.contains(y)
+        if overRail { hoveredID = messages[scale.nearest(to: y)].id }
+    }
+
+    private func updateScrub(at y: CGFloat, scale: ChatTimelineScale) {
+        let now = ContinuousClock.now
+        if let lastScrubUpdate, now - lastScrubUpdate < .milliseconds(16) { return }
+        if !isScrubbing {
+            isScrubbing = true
+            overPreview = false
+            previewID = nil
+        }
+        lastScrubUpdate = now
+        hoveredID = messages[scale.nearest(to: y)].id
+        if lastScrollUpdate.map({ now - $0 >= .milliseconds(36) }) != false {
+            lastScrollUpdate = now
+            scrub(scale.fraction(at: y))
+        }
+    }
+
+    private func finishInteraction(at y: CGFloat, scale: ChatTimelineScale) {
+        defer {
+            lastScrubUpdate = nil
+            lastScrollUpdate = nil
+            isScrubbing = false
+        }
+        let id = messages[scale.nearest(to: y)].id
+        jump(id, !isScrubbing)
     }
 
     private func bookmarkLabel(for id: UUID) -> String {
@@ -187,7 +248,16 @@ struct ChatTimelineRail: View {
             .buttonStyle(.plain)
         }
         .padding(10)
-        .desktopModalCard(in: colorScheme)
+        .background {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(DesktopSurface.content(in: colorScheme))
+                .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(.quaternary)
+                .allowsHitTesting(false)
+        }
     }
 
     private func previewTitle(for message: Message, at index: Int) -> String {
@@ -197,6 +267,36 @@ struct ChatTimelineRail: View {
         case .assistant:
             let prompt = messages[..<index].last(where: \.isUser)?.text
             return prompt?.split(whereSeparator: \.isNewline).first.map { String($0.prefix(100)) } ?? "Aides"
+        }
+    }
+}
+
+private struct ChatTimelineTicks: View, Equatable {
+    let scale: ChatTimelineScale
+    let marks: [Int]
+    let visible: Set<Int>
+    let bookmarks: Set<Int>
+
+    var body: some View {
+        Canvas { context, _ in
+            var regular = Path()
+            var inView = Path()
+            var saved = Path()
+            for index in marks {
+                let y = scale.position(of: index)
+                let bar = CGRect(x: 10, y: y - 1, width: 7, height: 2)
+                if bookmarks.contains(index) {
+                    saved.addRoundedRect(in: bar, cornerSize: CGSize(width: 1, height: 1))
+                    saved.addEllipse(in: CGRect(x: 20, y: y - 2, width: 4, height: 4))
+                } else if visible.contains(index) {
+                    inView.addRoundedRect(in: bar, cornerSize: CGSize(width: 1, height: 1))
+                } else {
+                    regular.addRoundedRect(in: bar, cornerSize: CGSize(width: 1, height: 1))
+                }
+            }
+            context.fill(regular, with: .color(.secondary.opacity(0.38)))
+            context.fill(inView, with: .color(.primary.opacity(0.53)))
+            context.fill(saved, with: .color(.accentColor))
         }
     }
 }
