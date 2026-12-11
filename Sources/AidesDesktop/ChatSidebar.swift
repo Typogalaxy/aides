@@ -30,7 +30,7 @@ struct ChatSidebar: View {
                             .keyboardShortcut("n", modifiers: [.command, .shift])
                         ChatSidebarRows(
                             chats: area == nil ? chats : chats.filter { $0.projectID == nil }, selection: selection,
-                            showsRecent: true, openChat: openChat
+                            showsRecent: true, canCreateChat: canEdit, newChat: { newChat(nil) }, openChat: openChat
                         )
                     }
                 }
@@ -92,13 +92,12 @@ struct ChatSidebarSection<Content: View>: View {
 struct ChatSidebarAction: View {
     let title: String
     let icon: String
-    var visibleTitle: String? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Label(visibleTitle ?? title, systemImage: icon)
-                .desktopUIFont(.body, weight: .medium)
+            Label(title, systemImage: icon)
+                .desktopUIFont(.body, weight: .regular)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
@@ -113,6 +112,8 @@ struct ChatSidebarRows: View {
     let chats: [Chat]
     let selection: UUID?
     var showsRecent = false
+    let canCreateChat: Bool
+    let newChat: () -> Void
     let openChat: (UUID) -> Void
 
     @ViewState private var showsArchived = false
@@ -148,7 +149,10 @@ struct ChatSidebarRows: View {
     }
 
     private func chatRow(_ chat: Chat) -> some View {
-        ChatSidebarRow(chat: chat, selected: selection == chat.id) { openChat(chat.id) }
+        ChatSidebarRow(
+            chat: chat, selected: selection == chat.id, newChat: newChat,
+            canCreateChat: canCreateChat
+        ) { openChat(chat.id) }
     }
 }
 
@@ -156,29 +160,81 @@ struct ChatSidebarRow: View {
     let chat: Chat
     let selected: Bool
     var icon: String? = nil
+    var newChat: (() -> Void)? = nil
+    var canCreateChat = true
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Group {
-                if let icon {
-                    Label(chatTitle(chat), systemImage: icon)
-                } else {
-                    Text(chatTitle(chat))
-                }
+        SidebarListRow(selected: selected, newChat: newChat, canCreateChat: canCreateChat, action: action) {
+            if let icon {
+                Label(chatTitle(chat), systemImage: icon)
+            } else {
+                Text(chatTitle(chat))
             }
-            .desktopUIFont(.body, weight: selected ? .medium : .regular)
-            .foregroundStyle(.primary)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(selected ? DesktopSurface.selection : .clear, in: .rect(cornerRadius: 7))
-            .contentShape(.rect)
+        }
+        .help(chatTitle(chat))
+    }
+}
+
+struct SidebarListRow<Content: View>: View {
+    var selected = false
+    let newChat: (() -> Void)?
+    let canCreateChat: Bool
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @ViewState private var isHovering = false
+    private enum Control: Hashable { case row, newChat }
+    @FocusState private var focusedControl: Control?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: action) {
+                content()
+                    .desktopUIFont(.body, weight: selected ? .medium : .regular)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .focused($focusedControl, equals: .row)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+
+            if let newChat, isHovering || focusedControl != nil {
+                HStack(spacing: 1) {
+                    rowButton("gearshape", title: "Settings", action: {})
+                        .disabled(true)
+                    rowButton("ellipsis", title: "More actions", action: {})
+                        .disabled(true)
+                    rowButton("square.and.pencil", title: "New Chat", action: newChat)
+                        .focused($focusedControl, equals: .newChat)
+                        .disabled(!canCreateChat)
+                }
+                .padding(.trailing, 4)
+            }
+        }
+        .background(
+            selected ? DesktopSurface.selection : isHovering ? DesktopSurface.selection.opacity(0.88) : .clear,
+            in: .rect(cornerRadius: 7)
+        )
+        .contentShape(.rect)
+        .onHover { isHovering = $0 }
+    }
+
+    private func rowButton(_ icon: String, title: LocalizedText, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .desktopUIFont(.caption, weight: .medium)
+                .foregroundStyle(.secondary)
+                .frame(width: 21, height: 23)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help(chatTitle(chat))
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(L10n.text(title))
+        .accessibilityLabel(L10n.text(title))
     }
 }
 

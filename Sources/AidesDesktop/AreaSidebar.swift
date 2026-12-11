@@ -60,22 +60,25 @@ private struct ProjectSidebarRow: View {
     @ViewState private var isExpanded = true
 
     var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            VStack(alignment: .leading, spacing: 3) {
-                ChatSidebarAction(title: L10n.text("New Chat in \(project.name)"), icon: "square.and.pencil",
-                                  visibleTitle: L10n.text("New Chat"), action: newChat)
-                    .disabled(!canEdit)
-                ChatSidebarRows(chats: chats, selection: selection, openChat: openChat)
+        VStack(alignment: .leading, spacing: 3) {
+            SidebarListRow(newChat: newChat, canCreateChat: canEdit, action: { isExpanded.toggle() }) {
+                HStack(spacing: 6) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .desktopUIFont(.caption2, weight: .medium)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Label(project.name, systemImage: "folder")
+                }
             }
-            .padding(.leading, 5)
-            .padding(.top, 2)
-        } label: {
-            Label(project.name, systemImage: "folder")
-                .desktopUIFont(.body)
-                .lineLimit(1)
-                .help(project.name)
+            .help(project.name)
+            .accessibilityValue(isExpanded ? L10n.text("Expanded") : L10n.text("Collapsed"))
+
+            if isExpanded {
+                ChatSidebarRows(
+                    chats: chats, selection: selection, canCreateChat: canEdit, newChat: newChat, openChat: openChat
+                )
+                .padding(.leading, 17)
+            }
         }
-        .padding(.leading, 8)
-        .padding(.vertical, 2)
     }
 }
