@@ -154,14 +154,13 @@ struct ChatSidebarRow: View {
     let action: () -> Void
 
     var body: some View {
-        SidebarListRow(selected: selected, rowActions: rowActions, action: action) {
+        SidebarListRow(selected: selected, rowActions: rowActions, labelHelp: chatTitle(chat), action: action) {
             if let icon {
                 Label(chatTitle(chat), systemImage: icon)
             } else {
                 Text(chatTitle(chat))
             }
         }
-        .help(chatTitle(chat))
     }
 }
 
@@ -173,10 +172,12 @@ enum SidebarRowActions {
 struct SidebarListRow<Content: View>: View {
     var selected = false
     let rowActions: SidebarRowActions?
+    let labelHelp: String
     let action: () -> Void
     @ViewBuilder let content: () -> Content
 
     @ViewState private var isHovering = false
+    @ViewState private var hoveredIcon: String?
     private enum Control: Hashable { case row, action }
     @FocusState private var focusedControl: Control?
 
@@ -193,6 +194,7 @@ struct SidebarListRow<Content: View>: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .help(labelHelp)
             .focused($focusedControl, equals: .row)
             .accessibilityAddTraits(selected ? .isSelected : [])
 
@@ -200,17 +202,13 @@ struct SidebarListRow<Content: View>: View {
                 HStack(spacing: 1) {
                     switch rowActions {
                     case let .project(enabled, newChat):
-                        rowButton("gearshape", title: "Settings", action: {})
-                            .disabled(true)
-                        rowButton("ellipsis", title: "More actions", action: {})
-                            .disabled(true)
-                        rowButton("square.and.pencil", title: "New Chat", action: newChat)
+                        rowButton("folder.badge.gearshape", title: "Project Settings", enabled: false, action: {})
+                        rowButton("ellipsis", title: "More actions", enabled: false, action: {})
+                        rowButton("square.and.pencil", title: "New Chat", enabled: enabled, action: newChat)
                             .focused($focusedControl, equals: .action)
-                            .disabled(!enabled)
                     case let .archive(enabled, archive):
-                        rowButton("archivebox", title: "Archive chat", action: archive)
+                        rowButton("archivebox", title: "Archive chat", enabled: enabled, action: archive)
                             .focused($focusedControl, equals: .action)
-                            .disabled(!enabled)
                             .accessibilityIdentifier("archive-chat-row")
                     }
                 }
@@ -222,20 +220,67 @@ struct SidebarListRow<Content: View>: View {
             in: .rect(cornerRadius: 7)
         )
         .contentShape(.rect)
-        .onHover { isHovering = $0 }
+        .onHover { inside in
+            isHovering = inside
+            if !inside { hoveredIcon = nil }
+        }
     }
 
-    private func rowButton(_ icon: String, title: LocalizedText, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func rowButton(
+        _ icon: String, title: LocalizedText, enabled: Bool, action: @escaping () -> Void
+    ) -> some View {
+        let caption = L10n.text(title)
+        return Button(action: action) {
             Image(systemName: icon)
                 .desktopUIFont(.caption, weight: .medium)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(hoveredIcon == icon ? Color.primary : Color.secondary)
                 .frame(width: 21, height: 23)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .help(L10n.text(title))
-        .accessibilityLabel(L10n.text(title))
+        .buttonStyle(SidebarIconButtonStyle())
+        .accessibilityLabel(caption)
+        .disabled(!enabled)
+        .onHover { inside in
+            if inside {
+                hoveredIcon = icon
+            } else if hoveredIcon == icon {
+                hoveredIcon = nil
+            }
+        }
+        .anchorPreference(key: SidebarActionHint.self, value: .bounds) { bounds in
+            hoveredIcon == icon ? SidebarActionHint(caption: caption, bounds: bounds) : nil
+        }
+    }
+
+    private struct SidebarIconButtonStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+        }
+    }
+}
+
+struct SidebarActionHint: PreferenceKey {
+    let caption: String
+    let bounds: Anchor<CGRect>
+
+    static var defaultValue: Self? { nil }
+
+    static func reduce(value: inout Self?, nextValue: () -> Self?) {
+        if let next = nextValue() { value = next }
+    }
+
+    @MainActor
+    func overlay(in geometry: GeometryProxy) -> some View {
+        let point = geometry[bounds]
+        return Text(caption)
+            .desktopUIFont(.callout, weight: .medium)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.92), in: .capsule)
+            .fixedSize()
+            .frame(width: 0, height: 0, alignment: .bottom)
+            .offset(x: point.midX, y: point.minY - 5)
     }
 }
 

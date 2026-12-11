@@ -217,6 +217,13 @@ struct WorkspaceView: View {
                 .transition(.opacity)
             }
         }
+        .overlayPreferenceValue(SidebarActionHint.self) { hint in
+            GeometryReader { geometry in
+                if let hint { hint.overlay(in: geometry) }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 
     private var listSidebar: some View {

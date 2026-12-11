@@ -66,7 +66,8 @@ private struct ProjectSidebarRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            SidebarListRow(rowActions: .project(enabled: canEdit, newChat: newChat), action: toggleExpanded) {
+            SidebarListRow(rowActions: .project(enabled: canEdit, newChat: newChat),
+                           labelHelp: project.name, action: toggleExpanded) {
                 Label {
                     Text(project.name)
                 } icon: {
@@ -75,7 +76,6 @@ private struct ProjectSidebarRow: View {
                         .accessibilityHidden(true)
                 }
             }
-            .help(project.name)
             .accessibilityValue(isExpanded ? L10n.text("Expanded") : L10n.text("Collapsed"))
 
             if isExpanded {
