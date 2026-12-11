@@ -3,6 +3,7 @@ import SwiftUI
 
 struct WorkspaceView: View {
     private let windowControlsInset: CGFloat = 39
+    private let railWidth: CGFloat = 52
     @Bindable var workspace: Workspace
     let updates: DesktopUpdates
     @Environment(\.colorScheme) private var colorScheme
@@ -126,65 +127,30 @@ struct WorkspaceView: View {
 
     private var workspaceShell: some View {
         GeometryReader { geometry in
-            let hasSidebar = showsChatSidebar
             let size = ChatSidebarSize(windowWidth: geometry.size.width)
             let sidebarWidth = size.clampedWidth(size.minimum * chatSidebarWidthScale)
-            let listWidth = hasSidebar ? sidebarWidth + 1 : 0
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: windowControlsInset)
-                    HStack(spacing: 0) {
-                        navigationRail.zIndex(1)
-                        HStack(spacing: 0) {
-                            if hasSidebar {
-                                Divider()
-                                listSidebar
-                                    .id(navigation.location)
-                                    .id(workspace.workspaceResetRevision)
-                                    .frame(width: sidebarWidth)
-                            }
-                        }
-                        .frame(width: listWidth, alignment: .leading)
-                        .clipped()
-                        .allowsHitTesting(hasSidebar)
-                    }
-                }
-                .frame(width: 52 + listWidth)
-                .background {
-                    DesktopNavigationMaterial()
-                        .overlay {
-                            if colorScheme == .light {
-                                Color.white.opacity(0.63)
-                            }
-                        }
-                        .opacity(hasSidebar ? 1 : 0)
-                        .background(DesktopSurface.content(in: colorScheme))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                .overlay(alignment: .trailing) {
-                    if hasSidebar {
-                        ChatSidebarDivider(width: sidebarWidth, size: size) { width in
-                            chatSidebarWidthScale = width / size.minimum
-                        } collapse: {
-                            showsChatSidebar = false
-                        }
-                        .offset(x: 6)
-                        .transition(.opacity)
-                    }
-                }
-                .zIndex(1)
+            let navigationWidth = railWidth + (showsChatSidebar ? sidebarWidth + 1 : 0)
+
+            ZStack(alignment: .leading) {
+                // Lay out the chat once at its destination width. Only the navigation panel slides.
                 VStack(spacing: 0) {
                     connectionBanner
                     detailPage
                         .id(workspace.workspaceResetRevision)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.top, hasSidebar ? 0 : windowControlsInset)
+                .padding(.top, showsChatSidebar ? 0 : windowControlsInset)
                 .scrollContentBackground(.hidden)
+                .frame(width: max(0, geometry.size.width - navigationWidth))
+                .frame(maxWidth: .infinity, alignment: .trailing)
                 .background(DesktopSurface.content(in: colorScheme))
+
+                navigationPanel(sidebarWidth: sidebarWidth, navigationWidth: navigationWidth, size: size)
+                    .animation(
+                        reduceMotion ? nil : .easeOut(duration: 0.18),
+                        value: showsChatSidebar
+                    )
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.82), value: hasSidebar)
         }
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: workspace.state.revision, initial: true) {
@@ -201,6 +167,55 @@ struct WorkspaceView: View {
             creationSheet = nil
             navigation = WorkspaceNavigation()
             reconcileNavigation()
+        }
+    }
+
+    private func navigationPanel(sidebarWidth: CGFloat, navigationWidth: CGFloat, size: ChatSidebarSize) -> some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: windowControlsInset)
+            HStack(spacing: 0) {
+                navigationRail.zIndex(1)
+                HStack(spacing: 0) {
+                    if showsChatSidebar {
+                        Divider()
+                        listSidebar
+                            .id(navigation.location)
+                            .id(workspace.workspaceResetRevision)
+                            .frame(width: sidebarWidth)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: navigationWidth - railWidth, alignment: .leading)
+                .clipped()
+                .allowsHitTesting(showsChatSidebar)
+            }
+        }
+        .frame(width: navigationWidth)
+        .background(alignment: .leading) {
+            DesktopNavigationMaterial()
+                .overlay {
+                    if colorScheme == .light {
+                        Color.white.opacity(0.63)
+                    }
+                }
+                .frame(width: railWidth + sidebarWidth + 1)
+                .opacity(showsChatSidebar ? 1 : 0)
+                .frame(width: navigationWidth, alignment: .leading)
+                .clipped()
+                .background(DesktopSurface.content(in: colorScheme))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .overlay(alignment: .trailing) {
+            if showsChatSidebar {
+                ChatSidebarDivider(width: sidebarWidth, size: size) { width in
+                    chatSidebarWidthScale = width / size.minimum
+                } collapse: {
+                    showsChatSidebar = false
+                }
+                .offset(x: 6)
+                .transition(.opacity)
+            }
         }
     }
 
@@ -377,7 +392,7 @@ struct WorkspaceView: View {
 
         }
         .padding(.vertical, 12)
-        .frame(width: 52)
+        .frame(width: railWidth)
     }
 
     private var areaButtons: some View {
