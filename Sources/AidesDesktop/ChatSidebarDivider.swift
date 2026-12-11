@@ -81,7 +81,7 @@ struct ChatSidebarDivider: View {
     private final class ResizeCursorView: NSView {
         override func resetCursorRects() {
             super.resetCursorRects()
-            addCursorRect(bounds, cursor: .resizeLeftRight)
+            addCursorRect(bounds, cursor: .columnResize)
         }
     }
 }
