@@ -3,6 +3,8 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("aides.chatTimeline.bookmarks") private var storedBookmarks = ""
     let workspace: Workspace
     let chat: Chat
     @Binding var draft: String
@@ -25,6 +27,7 @@ struct ChatView: View {
     @ViewState private var showsPreference = false
     @ViewState private var followsLatestReply = true
     @ViewState private var isScrollingManually = false
+    @ViewState private var visibleMessages: Set<UUID> = []
 
     private var availableModels: [ModelProfile] {
         workspace.state.chatModels
@@ -112,6 +115,7 @@ struct ChatView: View {
         } ?? false
         let isWaiting = preview == nil && pendingReply != nil
         let lastReply = workspace.state.tasks.last { $0.chatID == chat.id && $0.kind == .chat }
+        let hasTimeline = chat.messages.count > 1
         var messages = chat.messages
         if hasPreview, let preview {
             messages.append(Message(preview.text, role: .assistant, id: preview.id))
@@ -123,6 +127,7 @@ struct ChatView: View {
                     LazyVStack(alignment: .leading, spacing: 44) {
                         ForEach(messages) { message in
                             ChatMessageView(message: message, isPreview: hasPreview && message.id == preview?.id)
+                                .id(message.id)
                         }
                         if isWaiting {
                             ThinkingIndicator()
@@ -131,6 +136,7 @@ struct ChatView: View {
                             replyError(task, error: error)
                         }
                     }
+                    .scrollTargetLayout()
                     Color.clear.frame(height: 1).id("chat-end")
                 }
                 .frame(maxWidth: chatWidth)
@@ -139,6 +145,10 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity)
             }
             .contentMargins(.top, headerHeight, for: .scrollContent)
+            .contentMargins(.leading, hasTimeline ? ChatTimelineRail.gutter : 0, for: .scrollContent)
+            .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.02) { ids in
+                visibleMessages = Set(ids)
+            }
             .mask(alignment: .top) {
                 VStack(spacing: 0) {
                     LinearGradient(
@@ -150,6 +160,23 @@ struct ChatView: View {
                 }
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .overlay {
+                if hasTimeline {
+                    ChatTimelineRail(
+                        messages: chat.messages, visibleIDs: visibleMessages,
+                        bookmarkedIDs: Set(storedBookmarks.split(separator: ",").compactMap { UUID(uuidString: String($0)) }),
+                        jump: { id, animate in
+                            followsLatestReply = id == chat.messages.last?.id
+                            withAnimation(animate && !reduceMotion ? .easeOut(duration: 0.22) : nil) {
+                                scroll.scrollTo(id, anchor: .top)
+                            }
+                        },
+                        toggleBookmark: toggleBookmark
+                    )
+                    .padding(.top, headerHeight)
+                    .padding(.bottom, 12)
+                }
+            }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 Self.isNearEnd(geometry)
             } action: { _, nearEnd in
@@ -172,6 +199,12 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+    private func toggleBookmark(_ id: UUID) {
+        var bookmarks = Set(storedBookmarks.split(separator: ",").map(String.init))
+        if !bookmarks.insert(id.uuidString).inserted { bookmarks.remove(id.uuidString) }
+        storedBookmarks = bookmarks.sorted().joined(separator: ",")
     }
 
     private static func isNearEnd(_ geometry: ScrollGeometry) -> Bool {
