@@ -140,12 +140,13 @@ struct AidesService: Sendable {
         }
     }
 
-    func archive(id: UUID, report: String) async throws -> AppState {
-        let report = try Self.required(report, max: 3_000)
+    func archive(id: UUID, report: String?) async throws -> AppState {
+        let report = try report.map { try Self.required($0, max: 3_000) }
         return try await change { state in
             guard let index = state.app.chats.firstIndex(where: { $0.id == id }) else {
                 throw Abort(.notFound)
             }
+            guard state.app.chats[index].archivedAt == nil else { return }
             guard !state.app.tasks.contains(where: { state.isReply($0) && $0.chatID == id && !$0.status.isTerminal }) else {
                 throw Abort(.conflict, reason: "Finish or cancel the chat’s reply before archiving.")
             }

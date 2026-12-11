@@ -223,6 +223,7 @@ struct WorkspaceView: View {
             search: { showsChatSearch = true },
             area: area,
             newChat: { projectID in showComposer(at: .init(location: location, projectID: projectID)) },
+            archiveChat: { id in Task { await workspace.archive(id) } },
             openChat: selectChat
         )
     }

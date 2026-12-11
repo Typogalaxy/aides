@@ -77,6 +77,7 @@ struct WorkspaceNavigation {
 
 extension WorkspaceLocation {
     func contains(_ chat: Chat, projectIDs: Set<UUID>) -> Bool {
+        guard chat.archivedAt == nil else { return false }
         if case .home = self {
             return chat.areaID == nil && chat.projectID.map(projectIDs.contains) != true
         }

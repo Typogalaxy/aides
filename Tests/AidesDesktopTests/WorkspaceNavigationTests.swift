@@ -47,3 +47,19 @@ import Testing
     #expect(!WorkspaceLocation.home.contains(chat, projectIDs: [project.id]))
     #expect(WorkspaceLocation.home.contains(chat, projectIDs: []))
 }
+
+@Test func archivedChatLeavesWorkspaceNavigation() {
+    let area = Area(name: "Coding", icon: .hammer, sortOrder: 0)
+    let project = Project(name: "Client", areaID: area.id)
+    var chat = Chat(title: "Archived fixture", role: .task, projectID: project.id, areaID: area.id)
+    var navigation = WorkspaceNavigation()
+    navigation.navigate(to: .area(area.id))
+    navigation.show(.chat(chat.id))
+    navigation.reconcile(areas: [area], projects: [project], chats: [chat])
+    #expect(navigation.page == .chat(chat.id))
+
+    chat.archivedAt = .now
+    navigation.reconcile(areas: [area], projects: [project], chats: [chat])
+    #expect(navigation.page == .dashboard)
+    #expect(!WorkspaceLocation.area(area.id).contains(chat, projectIDs: [project.id]))
+}

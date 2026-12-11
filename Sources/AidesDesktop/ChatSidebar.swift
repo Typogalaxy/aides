@@ -10,6 +10,7 @@ struct ChatSidebar: View {
     let search: () -> Void
     var area: ChatSidebarArea? = nil
     let newChat: (UUID?) -> Void
+    let archiveChat: (UUID) -> Void
     let openChat: (UUID) -> Void
 
     var body: some View {
@@ -21,7 +22,7 @@ struct ChatSidebar: View {
                     if let area {
                         AreaSidebar(
                             area: area, chats: chats, selection: selection, canEdit: canEdit,
-                            newChat: newChat, openChat: openChat
+                            newChat: newChat, archiveChat: archiveChat, openChat: openChat
                         )
                     }
                     ChatSidebarSection(title: L10n.text("Chats")) {
@@ -30,7 +31,7 @@ struct ChatSidebar: View {
                             .keyboardShortcut("n", modifiers: [.command, .shift])
                         ChatSidebarRows(
                             chats: area == nil ? chats : chats.filter { $0.projectID == nil }, selection: selection,
-                            showsRecent: true, canCreateChat: canEdit, newChat: { newChat(nil) }, openChat: openChat
+                            showsRecent: true, canArchive: canEdit, archiveChat: archiveChat, openChat: openChat
                         )
                     }
                 }
@@ -112,15 +113,12 @@ struct ChatSidebarRows: View {
     let chats: [Chat]
     let selection: UUID?
     var showsRecent = false
-    let canCreateChat: Bool
-    let newChat: () -> Void
+    let canArchive: Bool
+    let archiveChat: (UUID) -> Void
     let openChat: (UUID) -> Void
-
-    @ViewState private var showsArchived = false
 
     var body: some View {
         let active = chats.filter { $0.archivedAt == nil }
-        let archived = chats.filter { $0.archivedAt != nil }
         LazyVStack(alignment: .leading, spacing: 4) {
             ForEach(active.reversed(), content: chatRow)
             if showsRecent {
@@ -130,14 +128,6 @@ struct ChatSidebarRows: View {
                         ForEach(recent, content: chatRow)
                     }
                 }
-            }
-            if !archived.isEmpty {
-                DisclosureGroup(isExpanded: $showsArchived) {
-                    ForEach(archived.reversed(), content: chatRow)
-                } label: {
-                    Text(L10n.text("Archived")).desktopUIFont(.callout, weight: .medium)
-                }
-                .padding(.horizontal, 8)
             }
         }
     }
@@ -150,8 +140,8 @@ struct ChatSidebarRows: View {
 
     private func chatRow(_ chat: Chat) -> some View {
         ChatSidebarRow(
-            chat: chat, selected: selection == chat.id, newChat: newChat,
-            canCreateChat: canCreateChat
+            chat: chat, selected: selection == chat.id,
+            rowActions: .archive(enabled: canArchive) { archiveChat(chat.id) }
         ) { openChat(chat.id) }
     }
 }
@@ -160,12 +150,11 @@ struct ChatSidebarRow: View {
     let chat: Chat
     let selected: Bool
     var icon: String? = nil
-    var newChat: (() -> Void)? = nil
-    var canCreateChat = true
+    var rowActions: SidebarRowActions? = nil
     let action: () -> Void
 
     var body: some View {
-        SidebarListRow(selected: selected, newChat: newChat, canCreateChat: canCreateChat, action: action) {
+        SidebarListRow(selected: selected, rowActions: rowActions, action: action) {
             if let icon {
                 Label(chatTitle(chat), systemImage: icon)
             } else {
@@ -176,15 +165,19 @@ struct ChatSidebarRow: View {
     }
 }
 
+enum SidebarRowActions {
+    case project(enabled: Bool, newChat: () -> Void)
+    case archive(enabled: Bool, action: () -> Void)
+}
+
 struct SidebarListRow<Content: View>: View {
     var selected = false
-    let newChat: (() -> Void)?
-    let canCreateChat: Bool
+    let rowActions: SidebarRowActions?
     let action: () -> Void
     @ViewBuilder let content: () -> Content
 
     @ViewState private var isHovering = false
-    private enum Control: Hashable { case row, newChat }
+    private enum Control: Hashable { case row, action }
     @FocusState private var focusedControl: Control?
 
     var body: some View {
@@ -203,15 +196,23 @@ struct SidebarListRow<Content: View>: View {
             .focused($focusedControl, equals: .row)
             .accessibilityAddTraits(selected ? .isSelected : [])
 
-            if let newChat, isHovering || focusedControl != nil {
+            if let rowActions, isHovering || focusedControl != nil {
                 HStack(spacing: 1) {
-                    rowButton("gearshape", title: "Settings", action: {})
-                        .disabled(true)
-                    rowButton("ellipsis", title: "More actions", action: {})
-                        .disabled(true)
-                    rowButton("square.and.pencil", title: "New Chat", action: newChat)
-                        .focused($focusedControl, equals: .newChat)
-                        .disabled(!canCreateChat)
+                    switch rowActions {
+                    case let .project(enabled, newChat):
+                        rowButton("gearshape", title: "Settings", action: {})
+                            .disabled(true)
+                        rowButton("ellipsis", title: "More actions", action: {})
+                            .disabled(true)
+                        rowButton("square.and.pencil", title: "New Chat", action: newChat)
+                            .focused($focusedControl, equals: .action)
+                            .disabled(!enabled)
+                    case let .archive(enabled, archive):
+                        rowButton("archivebox", title: "Archive chat", action: archive)
+                            .focused($focusedControl, equals: .action)
+                            .disabled(!enabled)
+                            .accessibilityIdentifier("archive-chat-row")
+                    }
                 }
                 .padding(.trailing, 4)
             }

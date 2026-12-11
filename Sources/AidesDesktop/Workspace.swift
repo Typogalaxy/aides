@@ -719,9 +719,18 @@ final class Workspace {
         return sent
     }
 
-    func archive(_ id: UUID, report: String) async -> Bool {
+    func archive(_ id: UUID, report: String? = nil) async -> Bool {
         var archived = false
         await perform {
+            if isPreview {
+                guard let index = state.chats.firstIndex(where: { $0.id == id && $0.archivedAt == nil }) else { return }
+                try updatePreviewWorkspace { next in
+                    next.chats[index].archivedAt = .now
+                    next.chats[index].report = report
+                }
+                archived = true
+                return
+            }
             try await update(["threads", id.uuidString, "archive"], ArchiveRequest(report: report))
             archived = true
         }
@@ -822,7 +831,7 @@ private struct ChatRequest: Encodable {
     let areaID: UUID?
     let automaticallyTitle = true
 }
-private struct ArchiveRequest: Encodable { let report: String }
+private struct ArchiveRequest: Encodable { let report: String? }
 private struct ChatGPTAction: Encodable {}
 private struct ChatGPTSignIn: Decodable { let url: URL }
 private struct ChatGPTSignOut: Decodable { let state: AppState; let revoked: Bool }

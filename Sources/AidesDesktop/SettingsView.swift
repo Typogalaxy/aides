@@ -93,6 +93,7 @@ struct SettingsOverlay: View {
                               showsLocalCatalog: $showsLocalCatalog, localModels: localModels)
         case .devices: ServerDeviceSettingsView(workspace: workspace)
         case .appearance: AppearanceSettingsView()
+        case .archivedChats: ArchivedChatSettings(workspace: workspace)
         case .application: ApplicationSettingsView(updates: updates)
         }
     }
@@ -102,6 +103,7 @@ enum SettingsPane: String, CaseIterable {
     case models = "Models"
     case devices = "Server & Devices"
     case appearance = "Appearance"
+    case archivedChats = "Archived Chats"
     case application = "Application"
 
     var title: String { L10n.lookup(rawValue) }
@@ -111,12 +113,64 @@ enum SettingsPane: String, CaseIterable {
         case .models: "cpu"
         case .devices: "desktopcomputer"
         case .appearance: "paintbrush"
+        case .archivedChats: "archivebox"
         case .application: "gearshape"
         }
     }
 
-    var supportsPreview: Bool { self == .models || self == .appearance || self == .application }
-    var requiresConnection: Bool { self == .models }
+    var supportsPreview: Bool { self != .devices }
+    var requiresConnection: Bool { self == .models || self == .archivedChats }
+}
+
+private struct ArchivedChatSettings: View {
+    let workspace: Workspace
+
+    @ViewState private var selectedID: UUID?
+
+    var body: some View {
+        let archived = workspace.state.chats.compactMap { chat in
+            chat.archivedAt.map { (chat: chat, date: $0) }
+        }.sorted { $0.date > $1.date }
+        if let record = archived.first(where: { $0.chat.id == selectedID }) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    selectedID = nil
+                } label: {
+                    Label(L10n.text("Back to Archived Chats"), systemImage: "chevron.left")
+                }
+                .buttonStyle(.plain)
+                .padding(DesktopSurface.pageInset)
+                Divider()
+                ChatView(workspace: workspace, chat: record.chat, draft: .constant(""),
+                         draftAttachments: .constant([]), composition: nil)
+                    .id(record.chat.id)
+            }
+        } else if archived.isEmpty {
+            ContentUnavailableView(L10n.text("No archived chats"), systemImage: "archivebox")
+        } else {
+            List(archived, id: \.chat.id) { record in
+                Button {
+                    selectedID = record.chat.id
+                } label: {
+                    HStack {
+                        Text(chatTitle(record.chat))
+                            .desktopUIFont(.body)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(record.date.formatted(.dateTime.year().month(.abbreviated).day().locale(L10n.locale)))
+                            .desktopUIFont(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
+            .accessibilityIdentifier("archived-chats-list")
+        }
+    }
 }
 
 private struct ModelSettingsView: View {

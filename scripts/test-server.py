@@ -363,6 +363,16 @@ def exercise_areas(server, client, anonymous, standalone_chat):
             "The adopted old chat lost its association or history on restart")
     print("PASS two Area scopes, cross-client sync, settings and order after restart, and old workspace adoption")
 
+    archived = find(second.post(f"/chats/{chat_id}/archive", {})["threads"], id=chat_id)
+    require(archived.get("archivedAt") and not archived.get("report"), "Archiving without a report failed")
+    require(archived["projectID"] == project_id and archived["areaID"] == beta and
+            archived["messages"][0]["id"] == message_id, "Archiving lost the chat's history or origin")
+    repeated = find(second.post(f"/chats/{chat_id}/archive", {})["threads"], id=chat_id)
+    require(repeated["archivedAt"] == archived["archivedAt"], "Rearchiving changed its original date")
+    second.post(f"/chats/{chat_id}/messages", {"text": "Archived chats are read-only."}, status=404)
+    print("PASS one-click archive preserves project history and rejects new messages")
+
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

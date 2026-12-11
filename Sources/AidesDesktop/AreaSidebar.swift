@@ -16,6 +16,7 @@ struct AreaSidebar: View {
     let selection: UUID?
     let canEdit: Bool
     let newChat: (UUID?) -> Void
+    let archiveChat: (UUID) -> Void
     let openChat: (UUID) -> Void
 
     var body: some View {
@@ -42,6 +43,7 @@ struct AreaSidebar: View {
                     selection: selection,
                     canEdit: canEdit,
                     newChat: { newChat(project.id) },
+                    archiveChat: archiveChat,
                     openChat: openChat
                 )
             }
@@ -55,13 +57,14 @@ private struct ProjectSidebarRow: View {
     let selection: UUID?
     let canEdit: Bool
     let newChat: () -> Void
+    let archiveChat: (UUID) -> Void
     let openChat: (UUID) -> Void
 
     @ViewState private var isExpanded = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            SidebarListRow(newChat: newChat, canCreateChat: canEdit, action: { isExpanded.toggle() }) {
+            SidebarListRow(rowActions: .project(enabled: canEdit, newChat: newChat), action: { isExpanded.toggle() }) {
                 HStack(spacing: 6) {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .desktopUIFont(.caption2, weight: .medium)
@@ -75,7 +78,7 @@ private struct ProjectSidebarRow: View {
 
             if isExpanded {
                 ChatSidebarRows(
-                    chats: chats, selection: selection, canCreateChat: canEdit, newChat: newChat, openChat: openChat
+                    chats: chats, selection: selection, canArchive: canEdit, archiveChat: archiveChat, openChat: openChat
                 )
                 .padding(.leading, 17)
             }
