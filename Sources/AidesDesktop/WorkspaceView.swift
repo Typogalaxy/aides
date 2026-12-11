@@ -6,6 +6,7 @@ struct WorkspaceView: View {
     @Bindable var workspace: Workspace
     let updates: DesktopUpdates
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ViewState private var showsSettings: Bool
     @ViewState private var settingsPane = SettingsPane.models
@@ -16,6 +17,7 @@ struct WorkspaceView: View {
     @ViewState private var createdChatIDs: [UUID: UUID] = [:]
     @ViewState private var creationSheet: CreationSheet?
     @ViewState private var showsChatSidebar = true
+    @ViewState private var chatSidebarWidthScale: CGFloat = 1
     @ViewState private var showsChatSearch = false
     @ViewState private var cloudDialog: CloudProviderDialog?
     @ViewState private var showsLocalCatalog = false
@@ -125,33 +127,53 @@ struct WorkspaceView: View {
     private var workspaceShell: some View {
         GeometryReader { geometry in
             let hasSidebar = showsChatSidebar
-            let sidebarWidth = hasSidebar ? min(244, max(188, geometry.size.width * 0.24)) : 0
+            let size = ChatSidebarSize(windowWidth: geometry.size.width)
+            let sidebarWidth = size.clampedWidth(size.minimum * chatSidebarWidthScale)
+            let listWidth = hasSidebar ? sidebarWidth + 1 : 0
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: windowControlsInset)
                     HStack(spacing: 0) {
                         navigationRail.zIndex(1)
-                        if hasSidebar {
-                            Divider()
-                            listSidebar
-                                .id(navigation.location)
-                                .id(workspace.workspaceResetRevision)
-                                .frame(width: sidebarWidth)
+                        HStack(spacing: 0) {
+                            if hasSidebar {
+                                Divider()
+                                listSidebar
+                                    .id(navigation.location)
+                                    .id(workspace.workspaceResetRevision)
+                                    .frame(width: sidebarWidth)
+                            }
                         }
+                        .frame(width: listWidth, alignment: .leading)
+                        .clipped()
+                        .allowsHitTesting(hasSidebar)
                     }
                 }
-                .frame(width: 52 + (hasSidebar ? sidebarWidth + 1 : 0))
+                .frame(width: 52 + listWidth)
                 .background {
+                    DesktopNavigationMaterial()
+                        .overlay {
+                            if colorScheme == .light {
+                                Color.white.opacity(0.63)
+                            }
+                        }
+                        .opacity(hasSidebar ? 1 : 0)
+                        .background(DesktopSurface.content(in: colorScheme))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                .overlay(alignment: .trailing) {
                     if hasSidebar {
-                        DesktopNavigationMaterial()
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    } else {
-                        DesktopSurface.content(in: colorScheme)
+                        ChatSidebarDivider(width: sidebarWidth, size: size) { width in
+                            chatSidebarWidthScale = width / size.minimum
+                        } collapse: {
+                            showsChatSidebar = false
+                        }
+                        .offset(x: 6)
+                        .transition(.opacity)
                     }
                 }
                 .zIndex(1)
-                if hasSidebar { Divider() }
                 VStack(spacing: 0) {
                     connectionBanner
                     detailPage
@@ -162,6 +184,7 @@ struct WorkspaceView: View {
                 .scrollContentBackground(.hidden)
                 .background(DesktopSurface.content(in: colorScheme))
             }
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.82), value: hasSidebar)
         }
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: workspace.state.revision, initial: true) {
