@@ -207,8 +207,9 @@ struct ChatView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            let prompt = composition == nil ? L10n.text("Message \(chatTitle(chat))…") : L10n.text("Write a message…")
-            ChatComposerInput(text: $draft, placeholder: prompt, fontSize: typography.contentSize, send: sendDraft)
+            ChatComposerInput(
+                text: $draft, placeholder: L10n.text("Message Aides ..."), fontSize: typography.contentSize, send: sendDraft
+            )
                 .padding(.vertical, 4)
                 .padding(.horizontal, 3)
             ViewThatFits(in: .horizontal) {
@@ -224,13 +225,6 @@ struct ChatView: View {
                     modelPicker(compact: true)
                     sendButton
                 }
-            }
-            if selectedModel?.kind == .chatGPT {
-                HStack(spacing: 8) {
-                    Text(L10n.text("Using ChatGPT plan")).foregroundStyle(.secondary)
-                    Link(L10n.text("Manage usage"), destination: ChatGPTLinks.usage)
-                }
-                .desktopUIFont(.caption)
             }
         }
     }
