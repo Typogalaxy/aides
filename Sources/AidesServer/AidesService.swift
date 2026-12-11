@@ -133,7 +133,10 @@ struct AidesService: Sendable {
             guard !state.app.chats.contains(where: { $0.id == id }) else {
                 throw Abort(.conflict, reason: "This chat already exists.")
             }
-            state.app.chats.append(Chat(title: title, role: .task, projectID: input.projectID, areaID: areaID, id: id))
+            state.app.chats.append(Chat(
+                title: title, role: .task, projectID: input.projectID, areaID: areaID, id: id,
+                awaitsAutomaticTitle: input.automaticallyTitle == true ? true : nil
+            ))
         }
     }
 

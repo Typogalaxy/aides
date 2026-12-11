@@ -220,6 +220,8 @@ def exercise(server):
     wait_for_reply(client, conversation, "Test model received: Start an isolated smoke test.")
     print("PASS pairing, removed routes, revision sync, and offline mock reply")
 
+    exercise_titles(client, mock)
+
     other = add_model(client, "Mock B", "mock", "mock-b")
     route = f'/threads/{follow_up["id"]}'
     require(follow_up.get("modelID") is None, "A new conversation selected a model automatically")
@@ -240,6 +242,32 @@ def exercise(server):
     require(state["settings"]["preference"] == "Use short replies.", "Restart lost the preference")
     print("PASS chats, selected models and preferences survive a restart")
     exercise_areas(server, client, anonymous, follow_up["id"])
+
+
+def exercise_titles(client, model_id):
+    fallback = "Provisional fixture title"
+    opening = "Explain why the sky is blue."
+    state = client.post("/chats", {"title": fallback, "role": "task", "automaticallyTitle": True})
+    chat_id = find(state["threads"], title=fallback)["id"]
+    path = f"/chats/{chat_id}/messages"
+    submitted = client.post(path, {"text": opening, "modelID": model_id})
+    require(find(submitted["threads"], id=chat_id)["title"] == fallback,
+            "Submitting the first message waited for the model-generated title")
+
+    generated = "Test model received: " + opening
+    wait_for_reply(client, chat_id, generated)
+    wait_for(lambda: find(client.state()["threads"], id=chat_id)["title"] == generated,
+             "The isolated server did not publish the generated title")
+    client.post(path, {"text": "A later message", "modelID": model_id})
+    wait_for_reply(client, chat_id, "Test model received: A later message")
+    state = client.state()
+    require(find(state["threads"], id=chat_id)["title"] == generated,
+            "A later message changed the generated title")
+    require(find(state["threads"], title="Fixture chat") is not None,
+            "The server renamed an explicitly titled chat")
+    require(sum(task.get("threadID") == chat_id for task in state["tasks"]) == 2,
+            "Generating a title created another visible reply task")
+    print("PASS first message generates a separate asynchronous title while preserving explicit titles")
 
 
 def exercise_areas(server, client, anonymous, standalone_chat):

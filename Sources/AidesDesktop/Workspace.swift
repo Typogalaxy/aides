@@ -820,6 +820,7 @@ private struct ChatRequest: Encodable {
     let role = "task"
     let projectID: UUID?
     let areaID: UUID?
+    let automaticallyTitle = true
 }
 private struct ArchiveRequest: Encodable { let report: String }
 private struct ChatGPTAction: Encodable {}

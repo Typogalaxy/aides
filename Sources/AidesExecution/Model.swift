@@ -89,10 +89,12 @@ public struct ModelRequest: Sendable {
 
     public init(
         provider: ModelProvider, endpoint: URL, model: String, apiKey: String? = nil, context: ModelContext,
-        maxOutputTokens: Int = 2_048, cloudMethod: CloudConnectionMethod? = nil, localModel: MLXModelLocation? = nil
+        maxOutputTokens: Int = 2_048, cloudMethod: CloudConnectionMethod? = nil, localModel: MLXModelLocation? = nil,
+        requiresCompleteOutput: Bool = false
     ) {
         self.init(provider: provider, endpoint: endpoint, model: model, apiKey: apiKey, messages: [],
-                  maxOutputTokens: maxOutputTokens, cloudMethod: cloudMethod, localModel: localModel, context: context)
+                  maxOutputTokens: maxOutputTokens, cloudMethod: cloudMethod, localModel: localModel,
+                  requiresCompleteOutput: requiresCompleteOutput, context: context)
     }
 
     func validate() throws {

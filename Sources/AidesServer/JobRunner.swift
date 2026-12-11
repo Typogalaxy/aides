@@ -9,7 +9,21 @@ actor JobRunner {
     private let localModels: LocalModelLibrary
     private let client = ModelClient()
     private var running: (id: UUID, handle: Task<Void, Never>)?
+    private var titleTasks: [UUID: Task<Void, Never>] = [:]
     private var replyDraft: ReplyDraft?
+
+    private enum GenerationPurpose {
+        case reply, title
+
+        var outputLimit: Int { self == .reply ? 2_048 : 64 }
+
+        func canDispatch(_ status: WorkStatus) -> Bool {
+            switch self {
+            case .reply: status == .running
+            case .title: [.completed, .failed, .waiting].contains(status)
+            }
+        }
+    }
 
     private struct ReplyDraft: Sendable {
         let id: UUID
@@ -35,7 +49,10 @@ actor JobRunner {
     }
 
     func start() async {
-        defer { running?.handle.cancel() }
+        defer {
+            running?.handle.cancel()
+            for task in titleTasks.values { task.cancel() }
+        }
         while !Task.isCancelled {
             do {
                 if running == nil, let job = try await claim() {
@@ -81,14 +98,17 @@ actor JobRunner {
     }
 
     private func run(_ work: WorkItem) async {
+        let snapshot = await store.snapshot()
+        let pinnedModel = snapshot.app.models.first(where: { $0.id == work.modelID })
         defer {
             replyDraft = nil
             running = nil
+            if !Task.isCancelled, let pinnedModel {
+                scheduleTitle(for: work, model: pinnedModel, snapshot: snapshot)
+            }
         }
         do {
-            let snapshot = await store.snapshot()
-            guard let model = snapshot.app.models.first(where: { $0.id == work.modelID }),
-                  snapshot.app.canUse(model, interactively: true) else {
+            guard let model = pinnedModel, snapshot.app.canUse(model, interactively: true) else {
                 throw StorageError("The pinned model is unavailable.")
             }
             let output = try await generate(work, model: model, snapshot: snapshot)
@@ -107,23 +127,60 @@ actor JobRunner {
         }
     }
 
+    private func scheduleTitle(for work: WorkItem, model: ModelProfile, snapshot: ServerState) {
+        guard let chatID = work.chatID, let origin = snapshot.replyMessages[work.id],
+              snapshot.app.chats.contains(where: {
+                  $0.id == chatID && $0.awaitsAutomaticTitle == true &&
+                      $0.messages.first(where: { $0.role == .user })?.id == origin
+              }) else { return }
+        // Let the first reply use local inference and provider capacity first.
+        titleTasks[work.id] = Task(priority: .utility) {
+            await generateTitle(for: work, model: model, chatID: chatID, origin: origin)
+        }
+    }
+
     private func generate(
         _ work: WorkItem, model: ModelProfile, snapshot: ServerState
     ) async throws -> ModelOutput {
         let context = try ChatContextPreparation.prepare(
             work: work, model: model, snapshot: snapshot, attachmentState: await store.snapshot()
         )
+        let (request, activeModel) = try await prepareRequest(
+            for: work, model: model, snapshot: snapshot, context: context, purpose: .reply
+        )
+        guard let chatID = work.chatID, let origin = snapshot.replyMessages[work.id] else {
+            throw StorageError("The original chat message is unavailable.")
+        }
+        replyDraft = ReplyDraft(id: work.id, chatID: chatID, originMessageID: origin)
+        if request.provider == .mlx {
+            let client = self.client
+            return try await localModels.withModel(activeModel) { [weak self] location in
+                try await client.generateStreaming(request.usingLocalModel(location)) { [weak self] delta in
+                    await self?.appendReplyDelta(delta, id: work.id)
+                }
+            }
+        }
+        return try await client.generateStreaming(request) { [weak self] delta in
+            await self?.appendReplyDelta(delta, id: work.id)
+        }
+    }
+
+    private func prepareRequest(
+        for work: WorkItem, model: ModelProfile, snapshot: ServerState, context: ModelContext,
+        purpose: GenerationPurpose
+    ) async throws -> (ModelRequest, ModelProfile) {
         let dispatchState: ServerState
         if model.kind.isLocal {
             dispatchState = snapshot
         } else {
             let reviewedText = try context.reviewableText()
             try CloudBoundary.validate(reviewedText)
-            try await LocalReview.check("Send approved material to \(model.kind.rawValue)", data: reviewedText,
+            let action = purpose == .reply ? "Send approved material" : "Generate a chat title from the approved message"
+            try await LocalReview.check("\(action) with \(model.kind.rawValue)", data: reviewedText,
                                         in: snapshot, library: localModels)
             try Task.checkCancellation()
             dispatchState = await store.snapshot()
-            try Self.checkCloudDispatch(work, reviewedState: snapshot, current: dispatchState)
+            try Self.checkCloudDispatch(work, purpose: purpose, reviewedState: snapshot, current: dispatchState)
         }
         guard let activeModel = dispatchState.app.models.first(where: { $0.id == model.id }),
               dispatchState.app.canUse(activeModel, interactively: true) else {
@@ -157,7 +214,7 @@ actor JobRunner {
             key = try await chatGPT.accessToken(for: connection.id)
             try Task.checkCancellation()
             let current = await store.snapshot()
-            try Self.checkCloudDispatch(work, reviewedState: snapshot, current: current)
+            try Self.checkCloudDispatch(work, purpose: purpose, reviewedState: snapshot, current: current)
             guard current.app.models.contains(where: { $0.id == activeModel.id }),
                   current.app.canUse(activeModel, interactively: true),
                   current.app.cloudConnection(for: activeModel)?.credentialRevision == connection.credentialRevision else {
@@ -173,35 +230,61 @@ actor JobRunner {
         try Task.checkCancellation()
         let request = ModelRequest(
             provider: provider, endpoint: endpoint, model: activeModel.model, apiKey: key,
-            context: context, maxOutputTokens: 2_048, cloudMethod: connection?.method
+            context: context, maxOutputTokens: purpose.outputLimit, cloudMethod: connection?.method,
+            requiresCompleteOutput: purpose == .title
         )
-        guard let chatID = work.chatID, let origin = snapshot.replyMessages[work.id] else {
-            throw StorageError("The original chat message is unavailable.")
-        }
-        replyDraft = ReplyDraft(id: work.id, chatID: chatID, originMessageID: origin)
-        if provider == .mlx {
+        return (request, activeModel)
+    }
+
+    private func generateTitle(for work: WorkItem, model: ModelProfile, chatID: UUID, origin: UUID) async {
+        defer { titleTasks[work.id] = nil }
+        do {
+            let snapshot = await store.snapshot()
+            guard snapshot.app.tasks.contains(where: { $0.id == work.id && GenerationPurpose.title.canDispatch($0.status) }),
+                  let chat = snapshot.app.chats.first(where: {
+                      $0.id == chatID && $0.archivedAt == nil && $0.awaitsAutomaticTitle == true
+                  }),
+                  let first = chat.messages.first(where: { $0.role == .user }), first.id == origin else { return }
+            let context = ChatTitleGeneration.context(for: first)
+            let (request, activeModel) = try await prepareRequest(
+                for: work, model: model, snapshot: snapshot, context: context, purpose: .title
+            )
             let client = self.client
-            return try await localModels.withModel(activeModel) { [weak self] location in
-                try await client.generateStreaming(request.usingLocalModel(location)) { [weak self] delta in
-                    await self?.appendReplyDelta(delta, id: work.id)
+            let output: ModelOutput
+            if request.provider == .mlx {
+                output = try await localModels.withModel(activeModel) { location in
+                    try await client.generate(request.usingLocalModel(location))
                 }
+            } else {
+                output = try await client.generate(request)
             }
-        }
-        return try await client.generateStreaming(request) { [weak self] delta in
-            await self?.appendReplyDelta(delta, id: work.id)
+            try Task.checkCancellation()
+            let title = ChatTitleGeneration.title(from: output.text)
+            try await store.update { state in
+                Self.record(output, in: &state)
+                if let title, let index = state.app.chats.firstIndex(where: { $0.id == chatID }) {
+                    state.app.chats[index].applyAutomaticTitle(title, firstMessageID: origin)
+                }
+                state.revise()
+            }
+        } catch {
+            // The original title is a fallback. Title failures do not affect the reply.
         }
     }
 
     private static func checkCloudDispatch(
-        _ work: WorkItem, reviewedState: ServerState, current: ServerState
+        _ work: WorkItem, purpose: GenerationPurpose, reviewedState: ServerState, current: ServerState
     ) throws {
         guard current.app.settings.reviewModelID == reviewedState.app.settings.reviewModelID,
               current.app.tasks.contains(where: {
-                  $0.id == work.id && $0.approvedCloud && $0.status == .running &&
+                  $0.id == work.id && $0.approvedCloud && purpose.canDispatch($0.status) &&
                       $0.cloudPreferenceRevision == work.cloudPreferenceRevision
               }),
-              work.cloudPreferenceRevision == nil ||
-                  current.app.settings.preferenceRevision == work.cloudPreferenceRevision else {
+              purpose == .title || work.cloudPreferenceRevision == nil ||
+                  current.app.settings.preferenceRevision == work.cloudPreferenceRevision,
+              purpose == .reply || current.app.chats.contains(where: {
+                  $0.id == work.chatID && $0.archivedAt == nil && $0.awaitsAutomaticTitle == true
+              }) else {
             throw StorageError("The approval or review policy changed before dispatch.")
         }
     }
@@ -209,6 +292,13 @@ actor JobRunner {
     private func appendReplyDelta(_ delta: String, id: UUID) {
         guard !Task.isCancelled, replyDraft?.id == id else { return }
         replyDraft?.text += delta
+    }
+
+    private static func record(_ output: ModelOutput, in state: inout ServerState) {
+        state.app.metrics.requests += 1
+        state.app.metrics.inputTokens += output.inputTokens ?? 0
+        state.app.metrics.outputTokens += output.outputTokens ?? 0
+        state.app.metrics.networkBytes += output.networkBytes
     }
 
     private func finish(
@@ -221,10 +311,7 @@ actor JobRunner {
             state.app.tasks[index].result = output?.text
             state.app.tasks[index].error = error
             if let output {
-                state.app.metrics.requests += 1
-                state.app.metrics.inputTokens += output.inputTokens ?? 0
-                state.app.metrics.outputTokens += output.outputTokens ?? 0
-                state.app.metrics.networkBytes += output.networkBytes
+                Self.record(output, in: &state)
                 if let chat = state.app.chats.firstIndex(where: { $0.id == work.chatID }),
                    let origin = state.replyMessages[work.id],
                    let message = state.app.chats[chat].messages.firstIndex(where: { $0.id == origin }) {

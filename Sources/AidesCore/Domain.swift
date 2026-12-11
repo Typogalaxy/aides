@@ -81,6 +81,7 @@ public struct ReplyPreviewUpdate: Codable, Sendable {
 public struct Chat: Codable, Identifiable, Sendable {
     public let id: UUID
     public private(set) var title: String
+    public private(set) var awaitsAutomaticTitle: Bool?
     public var role: ChatRole
     public let projectID: UUID?
     public var areaID: UUID?
@@ -90,14 +91,23 @@ public struct Chat: Codable, Identifiable, Sendable {
     public var report: String?
 
     public init(
-        title: String, role: ChatRole, projectID: UUID? = nil, areaID: UUID? = nil, id: UUID = UUID()
+        title: String, role: ChatRole, projectID: UUID? = nil, areaID: UUID? = nil, id: UUID = UUID(),
+        awaitsAutomaticTitle: Bool? = nil
     ) {
         self.id = id
         self.title = title
+        self.awaitsAutomaticTitle = awaitsAutomaticTitle
         self.role = role
         self.projectID = projectID
         self.areaID = areaID
         messages = []
+    }
+
+    public mutating func applyAutomaticTitle(_ title: String, firstMessageID: UUID) {
+        guard awaitsAutomaticTitle == true, archivedAt == nil,
+              messages.first(where: { $0.role == .user })?.id == firstMessageID else { return }
+        self.title = title
+        awaitsAutomaticTitle = nil
     }
 
     public var hasLegacySecretaryTitle: Bool {
