@@ -118,7 +118,8 @@ struct ChatView: View {
         } ?? false
         let isWaiting = preview == nil && pendingReply != nil
         let lastReply = workspace.state.tasks.last { $0.chatID == chat.id && $0.kind == .chat }
-        let hasTimeline = chat.messages.count > 1
+        let turns = ChatTimelineTurns(chat.messages)
+        let hasTimeline = !turns.userMessages.isEmpty
         var messages = chat.messages
         if hasPreview, let preview {
             messages.append(Message(preview.text, role: .assistant, id: preview.id))
@@ -171,8 +172,14 @@ struct ChatView: View {
             }
             .overlay {
                 if hasTimeline {
+                    let committedVisible = turns.visibleUserIDs(for: visibleMessages)
+                    let visibleTurns = if let preview, hasPreview && visibleMessages.contains(preview.id) {
+                        committedVisible.union([preview.originMessageID])
+                    } else {
+                        committedVisible
+                    }
                     ChatTimelineRail(
-                        messages: chat.messages, visibleIDs: visibleMessages,
+                        messages: turns.userMessages, visibleIDs: visibleTurns,
                         bookmarkedIDs: Set(storedBookmarks.split(separator: ",").compactMap { UUID(uuidString: String($0)) }),
                         jump: { id, animate in
                             scrubHeight = nil

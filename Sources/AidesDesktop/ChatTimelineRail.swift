@@ -42,6 +42,30 @@ struct ChatTimelineScale: Equatable {
     }
 }
 
+struct ChatTimelineTurns {
+    let userMessages: [Message]
+    private let userIDByMessage: [UUID: UUID]
+
+    init(_ transcript: [Message]) {
+        var userMessages: [Message] = []
+        var userIDByMessage: [UUID: UUID] = [:]
+        var currentUserID: UUID?
+        for message in transcript {
+            if message.isUser {
+                userMessages.append(message)
+                currentUserID = message.id
+            }
+            userIDByMessage[message.id] = currentUserID
+        }
+        self.userMessages = userMessages
+        self.userIDByMessage = userIDByMessage
+    }
+
+    func visibleUserIDs(for visibleIDs: Set<UUID>) -> Set<UUID> {
+        Set(visibleIDs.compactMap { userIDByMessage[$0] })
+    }
+}
+
 struct ChatTimelineRail: View {
     static let gutter: CGFloat = 39
 
@@ -57,7 +81,6 @@ struct ChatTimelineRail: View {
     @State private var hoveredID: UUID?
     @State private var overRail = false
     @State private var overPreview = false
-    @State private var previewID: UUID?
     @State private var lastScrubUpdate: ContinuousClock.Instant?
     @State private var lastScrollUpdate: ContinuousClock.Instant?
     @State private var isScrubbing = false
@@ -89,11 +112,11 @@ struct ChatTimelineRail: View {
             ZStack(alignment: .topLeading) {
                 rail(scale: scale, hovered: hovered, active: active, visible: visible)
                     .frame(width: Self.gutter, height: geometry.size.height)
-                if !isScrubbing, let hovered = previewID.flatMap({ indices[$0] }) {
+                if let hovered {
                     let width = min(295, max(1, geometry.size.width - Self.gutter - 12))
                     let height: CGFloat = 100
                     let center = min(max(height / 2, scale.position(ofTick: scale.tick(for: hovered))), max(height / 2, geometry.size.height - height / 2))
-                    preview(messages[hovered], at: hovered)
+                    preview(messages[hovered])
                         .frame(width: width, height: height)
                         .offset(x: Self.gutter, y: center - height / 2)
                         .onHover { overPreview = $0 }
@@ -101,29 +124,16 @@ struct ChatTimelineRail: View {
                 }
             }
         }
-        .task(id: isScrubbing ? nil : hoveredID) {
-            guard !isScrubbing, let hoveredID else { return }
-            // Avoid laying out a new preview for every mark passed at speed.
-            try? await Task.sleep(for: .milliseconds(52))
-            guard !Task.isCancelled else { return }
-            if previewID == nil {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.13)) { previewID = hoveredID }
-            } else {
-                previewID = hoveredID
-            }
-        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: hoveredID != nil)
         .onChange(of: visibleIDs) { _, ids in
             if let accessibilityID, !ids.contains(accessibilityID) { self.accessibilityID = nil }
         }
-        .task(id: overRail || overPreview) {
-            guard !overRail && !overPreview else { return }
+        .task(id: overRail || overPreview || isScrubbing) {
+            guard !overRail && !overPreview && !isScrubbing else { return }
             // Let the pointer cross from the rail to the bookmark button.
             try? await Task.sleep(for: .milliseconds(230))
             guard !Task.isCancelled else { return }
             hoveredID = nil
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.13)) {
-                previewID = nil
-            }
         }
     }
 
@@ -193,7 +203,6 @@ struct ChatTimelineRail: View {
         if !isScrubbing {
             isScrubbing = true
             overPreview = false
-            previewID = nil
         }
         lastScrubUpdate = now
         hoveredID = messages[scale.nearest(to: y)].id
@@ -217,16 +226,18 @@ struct ChatTimelineRail: View {
         bookmarkedIDs.contains(id) ? L10n.text("Remove bookmark") : L10n.text("Bookmark message")
     }
 
-    private func preview(_ message: Message, at index: Int) -> some View {
+    private func preview(_ message: Message) -> some View {
         let saved = bookmarkedIDs.contains(message.id)
         let name = bookmarkLabel(for: message.id)
-        let title = previewTitle(for: message, at: index)
+        let excerpt = message.text.isEmpty
+            ? (message.attachments ?? []).prefix(3).map(\.name).joined(separator: ", ")
+            : String(message.text.prefix(420))
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Button {
                     jump(message.id, true)
                 } label: {
-                    Text(title)
+                    Text(L10n.text("Your message"))
                         .desktopUIFont(.callout, weight: .semibold)
                         .lineLimit(1)
                 }
@@ -246,7 +257,9 @@ struct ChatTimelineRail: View {
             Button {
                 jump(message.id, true)
             } label: {
-                Text(String(message.text.prefix(420)))
+                Text(excerpt)
+                    .contentTransition(reduceMotion ? .identity : .opacity)
+                    .animation(reduceMotion ? nil : .linear(duration: 0.06), value: message.id)
                     .desktopUIFont(.body)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
@@ -264,16 +277,6 @@ struct ChatTimelineRail: View {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(.quaternary)
                 .allowsHitTesting(false)
-        }
-    }
-
-    private func previewTitle(for message: Message, at index: Int) -> String {
-        switch message.role {
-        case .user: return L10n.text("Your message")
-        case .system: return L10n.text("System message")
-        case .assistant:
-            let prompt = messages[..<index].last(where: \.isUser)?.text
-            return prompt?.split(whereSeparator: \.isNewline).first.map { String($0.prefix(100)) } ?? "Aides"
         }
     }
 }

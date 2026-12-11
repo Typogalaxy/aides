@@ -1,3 +1,4 @@
+import AidesCore
 import Testing
 @testable import AidesDesktop
 
@@ -31,4 +32,18 @@ import Testing
     #expect(scale.fraction(at: (start + middle) / 2) == 0.25)
     #expect(scale.fraction(at: middle) == 0.5)
     #expect(scale.fraction(at: end + 20) == 1)
+}
+
+@Test func timelineMarksOnlyUserMessagesAndHighlightsTheTurnBeingRead() {
+    let intro = Message("App notice", role: .system)
+    let first = Message("First question", role: .user)
+    let firstAnswer = Message("First answer", role: .assistant)
+    let second = Message("Follow-up question", role: .user)
+    let secondAnswer = Message("Follow-up answer", role: .assistant)
+    let turns = ChatTimelineTurns([intro, first, firstAnswer, second, secondAnswer])
+
+    #expect(turns.userMessages.map(\.id) == [first.id, second.id])
+    #expect(turns.visibleUserIDs(for: [intro.id]).isEmpty)
+    #expect(turns.visibleUserIDs(for: [firstAnswer.id]) == [first.id])
+    #expect(turns.visibleUserIDs(for: [firstAnswer.id, secondAnswer.id]) == [first.id, second.id])
 }
