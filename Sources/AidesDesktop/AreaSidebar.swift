@@ -20,6 +20,7 @@ struct AreaSidebar: View {
     let openChat: (UUID) -> Void
 
     var body: some View {
+        let chatsByProject = Dictionary(grouping: chats, by: \.projectID)
         ChatSidebarSection(title: L10n.text("Projects")) {
             ChatSidebarAction(title: L10n.text("New Project"), icon: "plus", action: area.newProject)
                 .disabled(!canEdit)
@@ -39,7 +40,7 @@ struct AreaSidebar: View {
             ForEach(area.projects) { project in
                 ProjectSidebarRow(
                     project: project,
-                    chats: chats.filter { $0.projectID == project.id },
+                    chats: chatsByProject[project.id, default: []],
                     selection: selection,
                     canEdit: canEdit,
                     newChat: { newChat(project.id) },
@@ -60,17 +61,18 @@ private struct ProjectSidebarRow: View {
     let archiveChat: (UUID) -> Void
     let openChat: (UUID) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isExpanded = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            SidebarListRow(rowActions: .project(enabled: canEdit, newChat: newChat), action: { isExpanded.toggle() }) {
-                HStack(spacing: 6) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .desktopUIFont(.caption2, weight: .medium)
-                        .foregroundStyle(.secondary)
+            SidebarListRow(rowActions: .project(enabled: canEdit, newChat: newChat), action: toggleExpanded) {
+                Label {
+                    Text(project.name)
+                } icon: {
+                    Image(systemName: isExpanded ? "folder.badge.plus" : "folder.badge.minus")
+                        .frame(width: 22)
                         .accessibilityHidden(true)
-                    Label(project.name, systemImage: "folder")
                 }
             }
             .help(project.name)
@@ -80,8 +82,15 @@ private struct ProjectSidebarRow: View {
                 ChatSidebarRows(
                     chats: chats, selection: selection, canArchive: canEdit, archiveChat: archiveChat, openChat: openChat
                 )
-                .padding(.leading, 17)
+                .padding(.leading, 22)
+                .transition(.opacity)
             }
+        }
+    }
+
+    private func toggleExpanded() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+            isExpanded.toggle()
         }
     }
 }
