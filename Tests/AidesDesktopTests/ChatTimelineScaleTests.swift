@@ -13,7 +13,11 @@ import Testing
 
 @Test func denseTimelinesThinTheDrawingWithoutDroppingJumpTargets() {
     let scale = ChatTimelineScale(count: 1_000, height: 190)
-    #expect(scale.drawingStride > 1)
+    #expect(scale.tickCount < scale.count)
+    #expect(scale.position(ofTick: 1) - scale.position(ofTick: 0) >= 8)
+    let ticksFromReadingRange = Set((552...576).map { scale.tick(for: $0) })
+    #expect(ticksFromReadingRange.count < 25)
+    #expect(ticksFromReadingRange.contains(scale.tick(for: 576)))
     #expect(scale.nearest(to: scale.position(of: 576)) == 576)
 }
 

@@ -27,8 +27,18 @@ struct ChatTimelineScale: Equatable {
         (start - 8)...(start + span + 8) ~= y
     }
 
-    var drawingStride: Int {
-        max(1, Int(ceil(CGFloat(max(0, count - 1)) / max(1, span / 4))))
+    var tickCount: Int {
+        min(count, 1 + Int(span / 8))
+    }
+
+    func tick(for messageIndex: Int) -> Int {
+        guard count > 1, tickCount > 1 else { return 0 }
+        return Int((CGFloat(messageIndex) / CGFloat(count - 1) * CGFloat(tickCount - 1)).rounded())
+    }
+
+    func position(ofTick tick: Int) -> CGFloat {
+        guard tickCount > 1 else { return height / 2 }
+        return start + CGFloat(tick) / CGFloat(tickCount - 1) * span
     }
 }
 
@@ -82,7 +92,7 @@ struct ChatTimelineRail: View {
                 if !isScrubbing, let hovered = previewID.flatMap({ indices[$0] }) {
                     let width = min(295, max(1, geometry.size.width - Self.gutter - 12))
                     let height: CGFloat = 100
-                    let center = min(max(height / 2, scale.position(of: hovered)), max(height / 2, geometry.size.height - height / 2))
+                    let center = min(max(height / 2, scale.position(ofTick: scale.tick(for: hovered))), max(height / 2, geometry.size.height - height / 2))
                     preview(messages[hovered], at: hovered)
                         .frame(width: width, height: height)
                         .offset(x: Self.gutter, y: center - height / 2)
@@ -118,24 +128,21 @@ struct ChatTimelineRail: View {
     }
 
     private func rail(scale: ChatTimelineScale, hovered: Int?, active: Int?, visible: Set<Int>) -> some View {
-        let bookmarks = Set(bookmarkedIDs.compactMap { indices[$0] })
-        var marks = Set(stride(from: 0, to: messages.count, by: scale.drawingStride))
-        marks.formUnion(visible)
-        marks.formUnion(bookmarks)
-        marks.insert(messages.count - 1)
+        // Several messages can share one drawn tick, but remain individual jump targets.
+        let visibleTicks = Set(visible.map { scale.tick(for: $0) })
+        let bookmarkedTicks = Set(bookmarkedIDs.compactMap { indices[$0] }.map { scale.tick(for: $0) })
+        let focus = hovered.map { scale.tick(for: $0) }
 
         return ZStack {
-            ChatTimelineTicks(scale: scale, marks: marks.sorted(), visible: visible, bookmarks: bookmarks)
+            ChatTimelineTicks(scale: scale, visible: visibleTicks, bookmarks: bookmarkedTicks)
                 .equatable()
-            Capsule()
-                .fill(Color.accentColor)
-                .frame(width: 19, height: 3)
-                .opacity(hovered == nil ? 0 : 1)
-                .offset(x: 10, y: scale.position(of: hovered ?? active ?? 0) - 1.5)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .animation(reduceMotion || isScrubbing ? nil : .easeOut(duration: 0.10), value: hovered != nil)
-                .allowsHitTesting(false)
+            if let focus {
+                ChatTimelineFocus(scale: scale, focus: focus, visible: visibleTicks)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
         }
+        .animation(reduceMotion || isScrubbing ? nil : .easeOut(duration: 0.10), value: focus != nil)
         .contentShape(.rect)
         .onContinuousHover { phase in
             switch phase {
@@ -273,7 +280,6 @@ struct ChatTimelineRail: View {
 
 private struct ChatTimelineTicks: View, Equatable {
     let scale: ChatTimelineScale
-    let marks: [Int]
     let visible: Set<Int>
     let bookmarks: Set<Int>
 
@@ -282,21 +288,50 @@ private struct ChatTimelineTicks: View, Equatable {
             var regular = Path()
             var inView = Path()
             var saved = Path()
-            for index in marks {
-                let y = scale.position(of: index)
+            for tick in 0..<scale.tickCount {
+                let y = scale.position(ofTick: tick)
                 let bar = CGRect(x: 10, y: y - 1, width: 7, height: 2)
-                if bookmarks.contains(index) {
-                    saved.addRoundedRect(in: bar, cornerSize: CGSize(width: 1, height: 1))
-                    saved.addEllipse(in: CGRect(x: 20, y: y - 2, width: 4, height: 4))
-                } else if visible.contains(index) {
-                    inView.addRoundedRect(in: bar, cornerSize: CGSize(width: 1, height: 1))
+                if visible.contains(tick) {
+                    inView.addRect(bar)
                 } else {
-                    regular.addRoundedRect(in: bar, cornerSize: CGSize(width: 1, height: 1))
+                    regular.addRect(bar)
+                }
+                if bookmarks.contains(tick) {
+                    saved.addEllipse(in: CGRect(x: 35, y: y - 1.5, width: 3, height: 3))
                 }
             }
-            context.fill(regular, with: .color(.secondary.opacity(0.38)))
-            context.fill(inView, with: .color(.primary.opacity(0.53)))
+            context.fill(regular, with: .color(.primary.opacity(0.25)))
+            context.fill(inView, with: .color(.primary.opacity(0.58)))
             context.fill(saved, with: .color(.accentColor))
+        }
+    }
+}
+
+private struct ChatTimelineFocus: View {
+    let scale: ChatTimelineScale
+    let focus: Int
+    let visible: Set<Int>
+
+    var body: some View {
+        Canvas { context, _ in
+            let start = max(0, focus - 3)
+            let end = min(scale.tickCount - 1, focus + 3)
+            for tick in start...end {
+                let distance = abs(focus - tick)
+                let width: CGFloat = switch distance {
+                case 0: 27
+                case 1: 21
+                case 2: 15
+                default: 11
+                }
+                let thickness: CGFloat = distance == 0 ? 3 : 2
+                let y = scale.position(ofTick: tick)
+                // Extend neighbouring marks past their existing seven-point segment.
+                let x: CGFloat = distance == 0 ? 10 : 17
+                let bar = CGRect(x: x, y: y - thickness / 2, width: width - (x - 10), height: thickness)
+                let opacity = distance == 0 ? 1.0 : visible.contains(tick) ? 0.58 : 0.25
+                context.fill(Path(bar), with: .color(.primary.opacity(opacity)))
+            }
         }
     }
 }
