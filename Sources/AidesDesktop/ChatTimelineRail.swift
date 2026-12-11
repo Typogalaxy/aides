@@ -50,6 +50,19 @@ struct ChatTimelineViewport {
     var contentHeight: CGFloat { CGFloat(max(0, count - 1)) * 11 + 16 }
     var height: CGFloat { min(contentHeight, availableHeight, windowHeight * 4 / 9) }
     var maxOffset: CGFloat { max(0, contentHeight - height) }
+    var scrollContentHeight: CGFloat { height + scrollOffset(for: maxOffset) }
+
+    func scrollOffset(for tickOffset: CGFloat) -> CGFloat {
+        tickOffset * 2
+    }
+
+    func tickOffset(for scrollOffset: CGFloat) -> CGFloat {
+        if scrollOffset < 0 { return scrollOffset }
+        let maxScrollOffset = self.scrollOffset(for: maxOffset)
+        // Keep native overscroll displacement intact even though in-range ticks move at half speed.
+        if scrollOffset > maxScrollOffset { return maxOffset + scrollOffset - maxScrollOffset }
+        return scrollOffset / 2
+    }
 
     func reveal(_ y: CGFloat, from offset: CGFloat) -> CGFloat? {
         let inset: CGFloat = 8
@@ -173,15 +186,10 @@ struct ChatTimelineRail: View {
                     }
                 }
             }
-            .onChange(of: railOffset) {
-                if let pointerY, overRail, !isScrubbing {
-                    updateHover(at: pointerY + railOffset, scale: scale)
-                }
-            }
             .onChange(of: active) {
                 guard !overRail, !overPreview, !isScrubbing, let active,
                       let target = viewport.reveal(scale.position(of: active), from: railOffset) else { return }
-                railPosition.scrollTo(y: target)
+                railPosition.scrollTo(y: viewport.scrollOffset(for: target))
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: hoveredID != nil)
@@ -211,15 +219,20 @@ struct ChatTimelineRail: View {
 
         return ScrollView(.vertical) {
             Color.clear
-                .frame(width: Self.gutter, height: viewport.contentHeight)
+                .frame(width: Self.gutter, height: viewport.scrollContentHeight)
                 .accessibilityHidden(true)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($railPosition)
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, value in
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            viewport.tickOffset(for: geometry.contentOffset.y)
+        } action: { _, value in
             railOffset = value
+            if let pointerY, overRail, !isScrubbing {
+                updateHover(at: pointerY + value, scale: scale)
+            }
         }
         .overlay {
             ZStack {
@@ -282,7 +295,7 @@ struct ChatTimelineRail: View {
             }
             accessibilityID = messages[target].id
             if let offset = viewport.reveal(scale.position(of: target), from: railOffset) {
-                railPosition.scrollTo(y: offset)
+                railPosition.scrollTo(y: viewport.scrollOffset(for: offset))
             }
             jump(messages[target].id, true)
         }

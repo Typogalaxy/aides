@@ -67,3 +67,15 @@ import Testing
     #expect(viewport.pull(at: viewport.height + 100, offset: viewport.maxOffset - 1) == 0)
     #expect(viewport.pull(at: 20, offset: 0) == 0)
 }
+
+@Test func timelineScrollsAtHalfSpeedWithoutDampingNativeOverscroll() {
+    let viewport = ChatTimelineViewport(windowHeight: 900, availableHeight: 700, count: 200)
+    let nativeEnd = viewport.scrollOffset(for: viewport.maxOffset)
+
+    #expect(viewport.tickOffset(for: 100) == 50)
+    #expect(viewport.scrollOffset(for: 50) == 100)
+    #expect(abs(viewport.scrollContentHeight - (viewport.height + nativeEnd)) < 0.001)
+    #expect(viewport.tickOffset(for: nativeEnd) == viewport.maxOffset)
+    #expect(viewport.tickOffset(for: -5) == -5)
+    #expect(abs(viewport.tickOffset(for: nativeEnd + 5) - (viewport.maxOffset + 5)) < 0.001)
+}
