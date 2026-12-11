@@ -1,6 +1,8 @@
 import AidesCore
 import SwiftUI
 
+private let newChatSymbol = "pencil.line"
+
 struct ChatSidebar: View {
     @Environment(\.desktopTypography) private var typography
 
@@ -35,7 +37,7 @@ struct ChatSidebar: View {
 
     private var contextMenuItems: [SidebarContextMenu.Item] {
         var items: [SidebarContextMenu.Item] = [
-            .init(title: L10n.text("New Chat"), symbol: "square.and.pencil",
+            .init(title: L10n.text("New Chat"), symbol: newChatSymbol,
                   action: canEdit ? { newChat(nil) } : nil)
         ]
         if let area {
@@ -54,7 +56,7 @@ struct ChatSidebar: View {
                 )
             }
             ChatSidebarSection(title: L10n.text("Chats")) {
-                ChatSidebarAction(title: L10n.text("New Chat"), icon: "square.and.pencil") { newChat(nil) }
+                ChatSidebarAction(title: L10n.text("New Chat"), icon: newChatSymbol) { newChat(nil) }
                     .disabled(!canEdit)
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 ChatSidebarRows(
@@ -224,12 +226,12 @@ struct SidebarListRow<Content: View>: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
 
             if let rowActions, isHovering || focusedControl != nil {
-                HStack(spacing: 1) {
+                HStack(spacing: 3) {
                     switch rowActions {
                     case let .project(enabled, newChat):
                         rowButton("folder.badge.gearshape", title: "Project Settings", enabled: false, action: {})
                         rowButton("ellipsis", title: "More actions", enabled: false, action: {})
-                        rowButton("square.and.pencil", title: "New Chat", enabled: enabled, action: newChat)
+                        rowButton(newChatSymbol, title: "New Chat", enabled: enabled, action: newChat)
                             .focused($focusedControl, equals: .action)
                     case let .archive(enabled, archive):
                         rowButton("archivebox", title: "Archive chat", enabled: enabled, action: archive)
