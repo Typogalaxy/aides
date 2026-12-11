@@ -42,6 +42,40 @@ struct ChatTimelineScale: Equatable {
     }
 }
 
+struct ChatTimelineViewport {
+    let windowHeight: CGFloat
+    let availableHeight: CGFloat
+    let count: Int
+
+    var contentHeight: CGFloat { CGFloat(max(0, count - 1)) * 11 + 16 }
+    var height: CGFloat { min(contentHeight, availableHeight, windowHeight * 4 / 9) }
+    var maxOffset: CGFloat { max(0, contentHeight - height) }
+
+    func reveal(_ y: CGFloat, from offset: CGFloat) -> CGFloat? {
+        let inset: CGFloat = 8
+        if y < offset + inset { return max(0, y - inset) }
+        if y > offset + height - inset { return min(maxOffset, y - height + inset) }
+        return nil
+    }
+
+    func pull(at y: CGFloat, offset: CGFloat) -> CGFloat {
+        if y < 0, offset <= 0 { return min(12, -y * 0.23) }
+        if y > height, offset >= maxOffset { return -min(12, (y - height) * 0.23) }
+        return 0
+    }
+}
+
+private struct ChatTimelineWindowHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var chatTimelineWindowHeight: CGFloat? {
+        get { self[ChatTimelineWindowHeightKey.self] }
+        set { self[ChatTimelineWindowHeightKey.self] = newValue }
+    }
+}
+
 struct ChatTimelineTurns {
     let userMessages: [Message]
     private let userIDByMessage: [UUID: UUID]
@@ -77,6 +111,7 @@ struct ChatTimelineRail: View {
     let toggleBookmark: (UUID) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.chatTimelineWindowHeight) private var windowHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredID: UUID?
     @State private var overRail = false
@@ -85,6 +120,10 @@ struct ChatTimelineRail: View {
     @State private var lastScrollUpdate: ContinuousClock.Instant?
     @State private var isScrubbing = false
     @State private var accessibilityID: UUID?
+    @State private var railPosition = ScrollPosition()
+    @State private var railOffset: CGFloat = 0
+    @State private var edgePull: CGFloat = 0
+    @State private var pointerY: CGFloat?
 
     private let indices: [UUID: Int]
 
@@ -104,24 +143,45 @@ struct ChatTimelineRail: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let scale = ChatTimelineScale(count: messages.count, height: geometry.size.height)
+            let viewport = ChatTimelineViewport(
+                windowHeight: windowHeight ?? geometry.size.height, availableHeight: geometry.size.height,
+                count: messages.count
+            )
+            let scale = ChatTimelineScale(count: messages.count, height: viewport.contentHeight)
             let hovered = hoveredID.flatMap { indices[$0] }
             let visible = Set(visibleIDs.compactMap { indices[$0] })
             let active = accessibilityID.flatMap { indices[$0] } ?? visible.min()
+            let top = (geometry.size.height - viewport.height) / 2
+            let offset = railOffset - edgePull
 
             ZStack(alignment: .topLeading) {
-                rail(scale: scale, hovered: hovered, active: active, visible: visible)
-                    .frame(width: Self.gutter, height: geometry.size.height)
+                rail(scale: scale, viewport: viewport, offset: offset, hovered: hovered, active: active, visible: visible)
+                    .frame(width: Self.gutter, height: viewport.height)
+                    .offset(y: top)
                 if let hovered {
-                    let width = min(295, max(1, geometry.size.width - Self.gutter - 12))
-                    let height: CGFloat = 100
-                    let center = min(max(height / 2, scale.position(ofTick: scale.tick(for: hovered))), max(height / 2, geometry.size.height - height / 2))
-                    preview(messages[hovered])
-                        .frame(width: width, height: height)
-                        .offset(x: Self.gutter, y: center - height / 2)
-                        .onHover { overPreview = $0 }
-                        .transition(.opacity)
+                    let tickY = scale.position(ofTick: scale.tick(for: hovered)) - offset
+                    if (0...viewport.height).contains(tickY) || overPreview {
+                        let width = min(295, max(1, geometry.size.width - Self.gutter - 12))
+                        let height: CGFloat = 100
+                        let proposedTop = top + tickY - height / 2
+                        let cardTop = max(0, min(proposedTop, geometry.size.height - height))
+                        preview(messages[hovered])
+                            .frame(width: width, height: height)
+                            .offset(x: Self.gutter, y: cardTop)
+                            .onHover { overPreview = $0 }
+                            .transition(.opacity)
+                    }
                 }
+            }
+            .onChange(of: railOffset) {
+                if let pointerY, overRail, !isScrubbing {
+                    updateHover(at: pointerY + railOffset, scale: scale)
+                }
+            }
+            .onChange(of: active) {
+                guard !overRail, !overPreview, !isScrubbing, let active,
+                      let target = viewport.reveal(scale.position(of: active), from: railOffset) else { return }
+                railPosition.scrollTo(y: target)
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: hoveredID != nil)
@@ -137,39 +197,77 @@ struct ChatTimelineRail: View {
         }
     }
 
-    private func rail(scale: ChatTimelineScale, hovered: Int?, active: Int?, visible: Set<Int>) -> some View {
+    private func rail(
+        scale: ChatTimelineScale, viewport: ChatTimelineViewport, offset: CGFloat,
+        hovered: Int?, active: Int?, visible: Set<Int>
+    ) -> some View {
         // Several messages can share one drawn tick, but remain individual jump targets.
         let visibleTicks = Set(visible.map { scale.tick(for: $0) })
         let bookmarkedTicks = Set(bookmarkedIDs.compactMap { indices[$0] }.map { scale.tick(for: $0) })
         let focus = hovered.map { scale.tick(for: $0) }
 
-        return ZStack {
-            ChatTimelineTicks(scale: scale, visible: visibleTicks, bookmarks: bookmarkedTicks)
-                .equatable()
-            if let focus {
-                ChatTimelineFocus(scale: scale, focus: focus, visible: visibleTicks)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-            }
+        let first = max(0, scale.tick(for: scale.nearest(to: offset)) - 2)
+        let last = min(scale.tickCount - 1, scale.tick(for: scale.nearest(to: offset + viewport.height)) + 2)
+
+        return ScrollView(.vertical) {
+            Color.clear
+                .frame(width: Self.gutter, height: viewport.contentHeight)
+                .accessibilityHidden(true)
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .scrollPosition($railPosition)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, value in
+            railOffset = value
+        }
+        .overlay {
+            ZStack {
+                ChatTimelineTicks(scale: scale, range: first...last, offset: offset,
+                                  visible: visibleTicks, bookmarks: bookmarkedTicks)
+                    .equatable()
+                if let focus {
+                    ChatTimelineFocus(scale: scale, offset: offset, focus: focus, visible: visibleTicks)
+                        .transition(.opacity)
+                }
+            }
+            .mask {
+                let fadeHeight = min(24, viewport.height / 4)
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(0.08), .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: fadeHeight)
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(0.08)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: fadeHeight)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+        .clipped()
         .animation(reduceMotion || isScrubbing ? nil : .easeOut(duration: 0.10), value: focus != nil)
         .contentShape(.rect)
         .onContinuousHover { phase in
             switch phase {
             case .active(let point):
-                updateHover(at: point.y, scale: scale)
+                pointerY = point.y
+                updateHover(at: point.y + offset, scale: scale)
             case .ended:
+                pointerY = nil
                 overRail = false
             }
         }
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { drag in
-                guard scale.contains(drag.startLocation.y), abs(drag.translation.height) >= 4 else { return }
-                updateScrub(at: drag.location.y, scale: scale)
+                guard scale.contains(drag.startLocation.y + railOffset), abs(drag.translation.height) >= 4 else { return }
+                edgePull = viewport.pull(at: drag.location.y, offset: railOffset)
+                updateScrub(at: min(max(0, drag.location.y), viewport.height) + railOffset, scale: scale)
             }
             .onEnded { drag in
-                guard scale.contains(drag.startLocation.y) else { return }
-                finishInteraction(at: drag.location.y, scale: scale)
+                guard scale.contains(drag.startLocation.y + railOffset) else { return }
+                withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.76)) {
+                    edgePull = 0
+                }
+                finishInteraction(at: min(max(0, drag.location.y), viewport.height) + railOffset, scale: scale)
             })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.text("Chat timeline"))
@@ -183,6 +281,9 @@ struct ChatTimelineRail: View {
             @unknown default: return
             }
             accessibilityID = messages[target].id
+            if let offset = viewport.reveal(scale.position(of: target), from: railOffset) {
+                railPosition.scrollTo(y: offset)
+            }
             jump(messages[target].id, true)
         }
         .accessibilityActions {
@@ -283,6 +384,8 @@ struct ChatTimelineRail: View {
 
 private struct ChatTimelineTicks: View, Equatable {
     let scale: ChatTimelineScale
+    let range: ClosedRange<Int>
+    let offset: CGFloat
     let visible: Set<Int>
     let bookmarks: Set<Int>
 
@@ -291,8 +394,8 @@ private struct ChatTimelineTicks: View, Equatable {
             var regular = Path()
             var inView = Path()
             var saved = Path()
-            for tick in 0..<scale.tickCount {
-                let y = scale.position(ofTick: tick)
+            for tick in range {
+                let y = scale.position(ofTick: tick) - offset
                 let bar = CGRect(x: 10, y: y - 1, width: 7, height: 2)
                 if visible.contains(tick) {
                     inView.addRect(bar)
@@ -312,6 +415,7 @@ private struct ChatTimelineTicks: View, Equatable {
 
 private struct ChatTimelineFocus: View {
     let scale: ChatTimelineScale
+    let offset: CGFloat
     let focus: Int
     let visible: Set<Int>
 
@@ -328,7 +432,7 @@ private struct ChatTimelineFocus: View {
                 default: 11
                 }
                 let thickness: CGFloat = distance == 0 ? 3 : 2
-                let y = scale.position(ofTick: tick)
+                let y = scale.position(ofTick: tick) - offset
                 // Extend neighbouring marks past their existing seven-point segment.
                 let x: CGFloat = distance == 0 ? 10 : 17
                 let bar = CGRect(x: x, y: y - thickness / 2, width: width - (x - 10), height: thickness)

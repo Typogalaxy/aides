@@ -47,3 +47,23 @@ import Testing
     #expect(turns.visibleUserIDs(for: [firstAnswer.id]) == [first.id])
     #expect(turns.visibleUserIDs(for: [firstAnswer.id, secondAnswer.id]) == [first.id, second.id])
 }
+
+@Test func longTimelineKeepsEveryTickBeyondTheViewport() {
+    let viewport = ChatTimelineViewport(windowHeight: 900, availableHeight: 700, count: 200)
+    let scale = ChatTimelineScale(count: viewport.count, height: viewport.contentHeight)
+
+    #expect(viewport.height == 400)
+    #expect(viewport.maxOffset > 0)
+    #expect(scale.tickCount == viewport.count)
+    #expect(viewport.reveal(scale.position(of: 199), from: 0) == viewport.maxOffset)
+    #expect(viewport.reveal(scale.position(of: 1), from: viewport.maxOffset) == 11)
+}
+
+@Test func timelineEdgePullIsLimitedAndRequiresAnActualEnd() {
+    let viewport = ChatTimelineViewport(windowHeight: 900, availableHeight: 700, count: 200)
+    #expect(viewport.pull(at: -100, offset: 0) == 12)
+    #expect(viewport.pull(at: -100, offset: 1) == 0)
+    #expect(viewport.pull(at: viewport.height + 100, offset: viewport.maxOffset) == -12)
+    #expect(viewport.pull(at: viewport.height + 100, offset: viewport.maxOffset - 1) == 0)
+    #expect(viewport.pull(at: 20, offset: 0) == 0)
+}

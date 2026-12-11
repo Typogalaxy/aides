@@ -136,6 +136,7 @@ struct WorkspaceView: View {
                 VStack(spacing: 0) {
                     connectionBanner
                     detailPage
+                        .environment(\.chatTimelineWindowHeight, geometry.size.height)
                         .id(workspace.workspaceResetRevision)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
