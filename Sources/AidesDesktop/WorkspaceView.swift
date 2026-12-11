@@ -204,35 +204,27 @@ struct WorkspaceView: View {
         }
     }
 
-    @ViewBuilder
     private var listSidebar: some View {
-        if let area = currentArea {
-            AreaSidebar(
-                area: area,
+        let location = navigation.location
+        let area = currentArea.map { area in
+            ChatSidebarArea(
+                name: area.name,
                 projects: workspace.state.projects.filter { $0.areaID == area.id },
                 legacyProjects: workspace.state.projects.filter { $0.areaID == nil },
-                chats: workspace.isConnected ? scopedChats : [],
-                selection: navigation.page?.chatID,
-                canEdit: canCreate,
-                search: { showsChatSearch = true },
                 openSettings: { navigation.show(.areaSettings) },
                 newProject: { creationSheet = .project(area.id) },
-                adoptProject: { projectID in Task { await workspace.adoptProject(projectID, into: area.id) } },
-                newChat: { projectID in showComposer(at: .init(location: .area(area.id), projectID: projectID)) },
-                openChat: selectChat(_:)
-            )
-        } else {
-            ChatSidebar(
-                chats: workspace.isConnected ? scopedChats : [],
-                selection: Binding(
-                    get: { navigation.page?.chatID },
-                    set: { if let id = $0 { selectChat(id) } }
-                ),
-                canCreateChat: canCreate,
-                newChat: { showComposer(at: .home) },
-                search: { showsChatSearch = true }
+                adoptProject: { projectID in Task { await workspace.adoptProject(projectID, into: area.id) } }
             )
         }
+        return ChatSidebar(
+            chats: workspace.isConnected ? scopedChats : [],
+            selection: navigation.page?.chatID,
+            canEdit: canCreate,
+            search: { showsChatSearch = true },
+            area: area,
+            newChat: { projectID in showComposer(at: .init(location: location, projectID: projectID)) },
+            openChat: selectChat
+        )
     }
 
     private func navigate(to location: WorkspaceLocation) {

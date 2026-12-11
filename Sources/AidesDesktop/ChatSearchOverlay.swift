@@ -71,7 +71,7 @@ struct ChatSearchOverlay: View {
                                     .padding(10)
                             }
                             ForEach(results) { chat in
-                                ChatSidebarRow(chat: chat, selected: false) {
+                                ChatSidebarRow(chat: chat, selected: false, icon: chat.icon) {
                                     openChat(chat.id)
                                 }
                             }

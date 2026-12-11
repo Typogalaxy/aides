@@ -2,69 +2,141 @@ import AidesCore
 import SwiftUI
 
 struct ChatSidebar: View {
+    @Environment(\.desktopTypography) private var typography
+
     let chats: [Chat]
-    @Binding var selection: UUID?
-    let canCreateChat: Bool
-    let newChat: () -> Void
+    let selection: UUID?
+    let canEdit: Bool
     let search: () -> Void
+    var area: ChatSidebarArea? = nil
+    let newChat: (UUID?) -> Void
+    let openChat: (UUID) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 17) {
+                    if let area {
+                        AreaSidebar(
+                            area: area, chats: chats, selection: selection, canEdit: canEdit,
+                            newChat: newChat, openChat: openChat
+                        )
+                    }
+                    ChatSidebarSection(title: L10n.text("Chats")) {
+                        ChatSidebarAction(title: L10n.text("New Chat"), icon: "square.and.pencil") { newChat(nil) }
+                            .disabled(!canEdit)
+                            .keyboardShortcut("n", modifiers: [.command, .shift])
+                        ChatSidebarRows(
+                            chats: area == nil ? chats : chats.filter { $0.projectID == nil }, selection: selection,
+                            showsRecent: true, openChat: openChat
+                        )
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 14)
+            }
+        }
+    }
+
+    private var header: some View {
+        let name = area?.name ?? L10n.text("Home")
+        return HStack(spacing: 4) {
+            Text(name)
+                .font(.system(size: typography.uiSize + 1, weight: .medium))
+                .lineLimit(1)
+                .help(name)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(area == nil ? "home-sidebar-heading" : "area-sidebar-heading")
+            Spacer(minLength: 4)
+            ChatSearchButton(action: search)
+            if let area {
+                Button(action: area.openSettings) {
+                    Image(systemName: "gearshape")
+                        .desktopUIFont(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 25, height: 25)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.text("Area Settings"))
+                .help(L10n.text("Area Settings"))
+                .accessibilityIdentifier("open-area-settings")
+            }
+        }
+        .padding(.leading, 15)
+        .padding(.trailing, 9)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+    }
+}
+
+struct ChatSidebarSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .desktopUIFont(.callout, weight: .medium)
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 8)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct ChatSidebarAction: View {
+    let title: String
+    let icon: String
+    var visibleTitle: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(visibleTitle ?? title, systemImage: icon)
+                .desktopUIFont(.body, weight: .medium)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}
+
+struct ChatSidebarRows: View {
+    let chats: [Chat]
+    let selection: UUID?
+    var showsRecent = false
+    let openChat: (UUID) -> Void
 
     @ViewState private var showsArchived = false
 
     var body: some View {
         let active = chats.filter { $0.archivedAt == nil }
         let archived = chats.filter { $0.archivedAt != nil }
-
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Spacer()
-                ChatSearchButton(action: search)
-            }
-            .padding(.leading, 17)
-            .padding(.trailing, 11)
-            .padding(.top, 15)
-            .padding(.bottom, 9)
-
-            Button(action: newChat) {
-                Label(L10n.text("New Chat"), systemImage: "square.and.pencil")
-                    .desktopUIFont(.body, weight: .medium)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.primary)
-            .disabled(!canCreateChat)
-            .keyboardShortcut("n", modifiers: [.command, .shift])
-            .padding(.horizontal, 10)
-            .padding(.bottom, 12)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 11) {
-                    ForEach(active.reversed()) { chat in
-                        chatRow(chat)
-                    }
-                    let recent = recentChats(in: active)
-                    if !recent.isEmpty {
-                        sidebarSection(L10n.text("Recent")) {
-                            ForEach(recent) { chat in
-                                chatRow(chat)
-                            }
-                        }
-                    }
-                    if !archived.isEmpty {
-                        DisclosureGroup(isExpanded: $showsArchived) {
-                            ForEach(archived.reversed()) { chat in
-                                chatRow(chat, icon: "archivebox")
-                            }
-                        } label: {
-                            Text(L10n.text("Archived")).desktopUIFont(.callout, weight: .medium)
-                        }
-                        .padding(.horizontal, 6)
+        LazyVStack(alignment: .leading, spacing: 4) {
+            ForEach(active.reversed(), content: chatRow)
+            if showsRecent {
+                let recent = recentChats(in: active)
+                if !recent.isEmpty {
+                    ChatSidebarSection(title: L10n.text("Recent")) {
+                        ForEach(recent, content: chatRow)
                     }
                 }
+            }
+            if !archived.isEmpty {
+                DisclosureGroup(isExpanded: $showsArchived) {
+                    ForEach(archived.reversed(), content: chatRow)
+                } label: {
+                    Text(L10n.text("Archived")).desktopUIFont(.callout, weight: .medium)
+                }
                 .padding(.horizontal, 8)
-                .padding(.bottom, 14)
             }
         }
     }
@@ -75,22 +147,8 @@ struct ChatSidebar: View {
             .prefix(6))
     }
 
-    private func sidebarSection<Content: View>(_ name: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name)
-                .desktopUIFont(.callout, weight: .medium)
-                .foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 3)
-            content()
-        }
-    }
-
-    private func chatRow(_ chat: Chat, icon: String? = nil) -> some View {
-        ChatSidebarRow(chat: chat, selected: selection == chat.id, icon: icon) {
-            selection = chat.id
-        }
+    private func chatRow(_ chat: Chat) -> some View {
+        ChatSidebarRow(chat: chat, selected: selection == chat.id) { openChat(chat.id) }
     }
 }
 
@@ -102,15 +160,21 @@ struct ChatSidebarRow: View {
 
     var body: some View {
         Button(action: action) {
-            Label(chatTitle(chat), systemImage: icon ?? chat.icon)
-                .desktopUIFont(.body, weight: selected ? .medium : .regular)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(selected ? DesktopSurface.selection : .clear, in: .rect(cornerRadius: 7))
-                .contentShape(.rect)
+            Group {
+                if let icon {
+                    Label(chatTitle(chat), systemImage: icon)
+                } else {
+                    Text(chatTitle(chat))
+                }
+            }
+            .desktopUIFont(.body, weight: selected ? .medium : .regular)
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(selected ? DesktopSurface.selection : .clear, in: .rect(cornerRadius: 7))
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .help(chatTitle(chat))
